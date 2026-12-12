@@ -6,7 +6,8 @@ class Settings(BaseSettings):
     app_name: str = "Growth Agent API"
     environment: str = "development"
     api_prefix: str = "/api/v1"
-    database_url: str = "postgresql+psycopg://growth_agent:CHANGE_ME@localhost:5432/growth_agent"
+    # Deliberately required: never silently connect to a developer's local database.
+    database_url: str
     internal_api_token: SecretStr | None = None
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
