@@ -1,9 +1,3 @@
-import os
-
-# The application requires an explicit DB URL. Tests set this before importing app modules.
-os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
-os.environ.setdefault("ENVIRONMENT", "test")
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
