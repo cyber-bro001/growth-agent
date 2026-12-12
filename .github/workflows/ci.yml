@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - feat/mvp-foundation
+  pull_request:
+    branches:
+      - main
+      - feat/mvp-foundation
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+psycopg://ci_user:ci_password@localhost:5432/ci_database
+      ENVIRONMENT: test
+      INTERNAL_API_TOKEN: test-only-token
+      TOKEN_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev]'
+
+      - name: Run tests
+        run: pytest -q
+
+      - name: Lint
+        run: ruff check app tests migrations
+
+      - name: Validate Alembic migration SQL
+        run: alembic upgrade head --sql

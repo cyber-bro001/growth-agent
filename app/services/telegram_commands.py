@@ -1,0 +1,85 @@
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.v1.schemas import TelegramCommandRequest
+from app.models.analytics import ChannelSnapshot
+from app.models.social import ConnectedAccount
+from app.services.identity import get_or_create_telegram_user
+from app.services.intelligence import build_channel_insights
+from app.services.youtube import create_youtube_authorization_url, sync_youtube_analytics
+
+HELP_TEXT = (
+    "Growth Agent commands\n\n"
+    "/start — create or open your account\n"
+    "/connect — connect your YouTube channel\n"
+    "/overview — refresh and summarize your channel\n"
+    "/insights — compare recent channel performance\n"
+    "/help — show available commands"
+)
+
+
+def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
+    display_name = " ".join(
+        part for part in (payload.first_name, payload.last_name) if part
+    ) or None
+    user = get_or_create_telegram_user(
+        db,
+        telegram_user_id=payload.telegram_user_id,
+        username=payload.username,
+        display_name=display_name,
+    )
+    command = payload.command.lower().split("@", 1)[0]
+
+    if command in {"/start", "/help"}:
+        return "Welcome to Growth Agent. I help you understand your channel performance.\n\n" + HELP_TEXT
+
+    if command == "/connect":
+        try:
+            authorization_url = create_youtube_authorization_url(db, user.id)
+        except RuntimeError as exc:
+            return "YouTube connection is not configured yet. " + str(exc)
+        return (
+            "Connect your YouTube channel using this Google authorization link. "
+            "It expires in 10 minutes:\n" + authorization_url
+        )
+
+    if command in {"/overview", "/insights"}:
+        account = db.scalar(
+            select(ConnectedAccount)
+            .where(
+                ConnectedAccount.user_id == user.id,
+                ConnectedAccount.platform == "youtube",
+                ConnectedAccount.status == "active",
+            )
+            .order_by(ConnectedAccount.connected_at.desc())
+        )
+        if account is None:
+            return "You have not connected a YouTube channel yet. Send /connect to begin."
+
+        try:
+            sync_youtube_analytics(db, account)
+        except Exception:
+            return (
+                "I could not refresh YouTube data right now. Please try again shortly. "
+                "Your connection may need renewal with /connect."
+            )
+
+        snapshot = db.scalar(
+            select(ChannelSnapshot)
+            .where(ChannelSnapshot.connected_account_id == account.id)
+            .order_by(ChannelSnapshot.captured_at.desc())
+        )
+        if snapshot is None:
+            return "Your channel is connected, but no channel statistics are available yet."
+
+        lines = [
+            "YouTube channel: " + snapshot.channel_name,
+            "Subscribers: " + str(snapshot.subscriber_count if snapshot.subscriber_count is not None else "not available"),
+            "Lifetime views: " + str(snapshot.total_view_count if snapshot.total_view_count is not None else "not available"),
+            "Videos: " + str(snapshot.video_count if snapshot.video_count is not None else "not available"),
+        ]
+        if command == "/insights":
+            lines.extend(["", *build_channel_insights(db, account.id)])
+        return "\n".join(lines)
+
+    return "I do not recognize that command. Send /help to see available commands."
