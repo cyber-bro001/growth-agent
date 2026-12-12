@@ -1,7 +1,6 @@
 from pydantic import SecretStr
 
 from app.core.security import settings as security_settings
-from app.models.identity import UserIdentity
 
 
 def test_telegram_command_requires_internal_bearer_token(client, monkeypatch):
