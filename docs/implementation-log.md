@@ -6,38 +6,53 @@ This log records decisions and implementation work, including audit-only milesto
 
 Branch: feat/intelligence-engine-foundation  
 Base inspected: feat/mvp-foundation  
-Status: Audit completed; first code implementation pending.
-
-### Scope inspected
-
-YouTube OAuth and Analytics integration; YouTube synchronization service; deterministic insight service; analytics ORM models and initial Alembic migration; existing tests and fixtures; API route and Telegram command error handling; CI workflow; architecture and roadmap documentation.
+Status: Audit completed.
 
 ### Findings
 
 1. The Analytics API requests a 14-day daily report ending two days before the current date.
-2. The sync service catches httpx.HTTPError and substitutes an empty list. A provider/API failure is therefore indistinguishable from a successful report with no rows.
-3. The command service catches broad exceptions and returns a generic refresh message. This avoids exposing raw exceptions but provides no safe operational classification.
-4. The insight service compares rows present in two seven-calendar-day periods. It does not validate date coverage or distinguish partial collection from complete windows.
-5. Existing intelligence tests cover a full 14-day comparison and no recent data. They do not cover empty API responses, API failures, partial coverage, or ingestion failures.
-6. The schema stores channel snapshots and daily metrics, but has no durable analytics-sync attempt/status record.
-7. CI push triggers target feat/mvp-foundation; the new intelligence-engine branch is not included.
-8. Architecture and roadmap status text was stale: the owner has since reported a successful local OAuth callback and channel overview. Daily analytics ingestion remains unverified.
+2. The sync service originally caught httpx.HTTPError and substituted an empty list, conflating provider/API failure with a successful empty report.
+3. The command service catches broad exceptions and returns a generic refresh message.
+4. The insight service compares rows present in two seven-calendar-day periods without validating date coverage.
+5. Existing intelligence tests did not cover empty API responses, API failures, partial coverage, or ingestion failures.
+6. The schema has no durable analytics-sync attempt/status record.
+7. CI push triggers did not include the intelligence-engine feature branch.
+8. Architecture and roadmap status text was stale relative to the owner's reported local OAuth and channel overview test.
 
 ### Decision recorded
 
-ADR 0001 establishes that analytics sync outcomes must distinguish a successful empty report from an API failure. Implement safe diagnostics and tests before expanding the intelligence model or adding analytics dimensions.
+ADR 0001 requires analytics sync outcomes to distinguish successful empty reports from API failures. Safe diagnostics and tests must precede expansion of the intelligence model or additional analytics dimensions.
+
+## 2026-12-16 — Milestone 1: Analytics sync failure observability
+
+**Status:** Code and tests committed to feat/intelligence-engine-foundation; local and CI verification pending.
+
+### Implementation
+
+- Removed the catch-and-empty behavior from YouTube analytics synchronization. HTTP and network errors now propagate to the command boundary.
+- The Analytics report is fetched before a new channel snapshot is staged. A failed report therefore cannot leave a partial snapshot pending in the current database session.
+- Added safe integration logging for Analytics API report window, successful row count, HTTP status failures, and network error type.
+- Logging excludes request headers, access tokens, refresh tokens, OAuth codes, and response bodies.
+- Kept successful empty reports as valid sync outcomes.
+- Added service tests proving a successful empty report commits a channel snapshot without daily metrics, and an HTTP failure propagates without staging a snapshot.
+- Added a logging test verifying that failure context is present and a supplied access token is absent.
+- Updated CI push and pull-request branch filters to include feat/intelligence-engine-foundation.
+- Removed fixed test API-token and encryption-key literals from CI. The workflow now generates ephemeral test credentials at runtime. The CI database URL is a local placeholder and contains no password.
 
 ### Files changed
 
-- docs/decisions/0001-analytics-sync-observability.md — created.
-- docs/implementation-log.md — created.
-- docs/architecture.md — updated runtime verification and analytics boundaries.
-- docs/roadmap.md — updated verification status and next milestones.
+- app/integrations/youtube.py
+- app/services/youtube.py
+- tests/test_youtube_analytics_sync.py (new)
+- .github/workflows/ci.yml
+- docs/implementation-log.md
+- docs/architecture.md
+- docs/roadmap.md
 
-### Tests
+### Verification
 
-No application code changed in this audit-only milestone. No tests were run by the assistant. The previously reported local baseline of 20 passing tests remains owner-reported and was not rerun during this audit.
+The assistant cannot execute the owner's local environment. Tests and lint have not yet been run locally or confirmed by a successful CI workflow. No database migration was required.
 
-### Next milestone
+### Next
 
-Implement explicit Analytics API failure handling and safe diagnostics; add tests for populated, empty, and failed report responses; then make insight generation aware of incomplete or failed data.
+Run the test suite and lint on the feature branch. Then address evidence coverage in the insight engine so missing reporting dates cannot be treated as complete seven-day periods.
