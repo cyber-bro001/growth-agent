@@ -23,7 +23,7 @@ Natural-language chat, scheduled reports, additional platforms, and a web interf
 
 Telegram update → adapter (pending) → authenticated POST /api/v1/telegram/command → command service → identity / YouTube / insight services → SQLAlchemy → PostgreSQL → response → Telegram adapter.
 
-The backend endpoint is not a public Telegram webhook; only a trusted adapter using the internal bearer token should call it.
+The backend endpoint is not a public Telegram webhook; only a trusted adapter using the internal bearer token should call it. The command service personalizes /start and /help from the Telegram request profile (first and last name, then username, then a generic greeting); it does not use display names as identity keys.
 
 ### YouTube connection and analytics
 
