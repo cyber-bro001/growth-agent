@@ -23,14 +23,12 @@ This document separates repository implementation from owner-reported live verif
 - A diagnostic query found zero persisted daily metric rows at that time.
 - Stored credentials included YouTube read-only and YouTube Analytics read-only scopes.
 
-These checks do not establish that the Analytics API report request succeeded. The current sync service suppresses HTTP errors and converts them to an empty result. See decisions/0001-analytics-sync-observability.md.
+These checks did not establish that the Analytics API report request succeeded. The new sync implementation now propagates API/network failures instead of converting them into empty results. The actual report outcome still needs to be checked by running the updated branch locally.
 
 ## Known gaps
 
-- Successful empty reports and failed Analytics API requests are not distinguished.
 - Insight generation does not validate daily date coverage before comparing seven-day periods.
-- Tests do not cover Analytics API failures, empty responses, or incomplete reporting windows.
-- CI push triggers currently target feat/mvp-foundation, not the active intelligence-engine feature branch.
+- Tests for the first observability milestone are committed but have not yet been run locally or confirmed by CI.
 - Telegram Serverless adapter/webhook is not implemented.
 - Readiness endpoint is static and does not test database connectivity.
 - Production deployment, monitoring, rate limiting, audit logging, and key rotation are incomplete.
@@ -38,11 +36,11 @@ These checks do not establish that the Analytics API report request succeeded. T
 
 ## Next sequence
 
-1. Analytics sync observability: distinguish successful empty reports from failed requests; add safe diagnostics and tests. Decision: ADR 0001.
+1. Run and verify the analytics sync observability tests on the feature branch.
 2. Evidence quality: make trend analysis coverage-aware so partial reporting days cannot be presented as complete seven-day comparisons.
 3. Intelligence foundation: define a structured evidence model for findings (metric, period, comparison, coverage, limitations) before adding generated explanations.
 4. Video-level analytics: audit supported YouTube reporting dimensions, data availability, quota implications, and product value before deciding on schema changes.
-5. Operational readiness: update CI branch triggers, implement a real database readiness check, and establish safe operational logging.
+5. Operational readiness: implement a real database readiness check and establish safe operational logging.
 6. Telegram adapter: implement webhook verification and secure forwarding to the FastAPI command endpoint.
 7. Pilot: deploy and validate the slash-command MVP with a small creator group.
 
