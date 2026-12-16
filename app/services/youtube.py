@@ -123,6 +123,10 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
         db.commit()
 
     channel = get_channel(access_token)
+    # Fetch the report before staging the channel snapshot. If Analytics fails,
+    # the session contains no misleading partial snapshot from this sync.
+    rows = get_daily_analytics(access_token)
+
     stats = channel.get("statistics", {})
     name = channel.get("snippet", {}).get("title", account.account_name)
     db.add(
@@ -135,11 +139,6 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
             video_count=_int_or_none(stats.get("videoCount")),
         )
     )
-
-    try:
-        rows = get_daily_analytics(access_token)
-    except httpx.HTTPError:
-        rows = []
 
     for row in rows:
         raw_day = row.get("day")
