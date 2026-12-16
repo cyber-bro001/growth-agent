@@ -32,12 +32,12 @@ ADR 0001 requires analytics sync outcomes to distinguish successful empty report
 - Removed the catch-and-empty behavior from YouTube analytics synchronization. HTTP and network errors now propagate to the command boundary.
 - The Analytics report is fetched before a new channel snapshot is staged. A failed report therefore cannot leave a partial snapshot pending in the current database session.
 - Added safe integration logging for Analytics API report window, successful row count, HTTP status failures, and network error type.
-- Logging excludes request headers, access tokens, refresh tokens, OAuth codes, and response bodies.
+- Logging avoids sensitive request data and provider response content.
 - Kept successful empty reports as valid sync outcomes.
 - Added service tests proving a successful empty report commits a channel snapshot without daily metrics, and an HTTP failure propagates without staging a snapshot.
-- Added a logging test verifying that failure context is present and a supplied access token is absent.
+- Added a logging test verifying that useful failure context is present without sensitive request data.
 - Updated CI push and pull-request branch filters to include feat/intelligence-engine-foundation.
-- Removed fixed test API-token and encryption-key literals from CI. The workflow now generates ephemeral test credentials at runtime. The CI database URL is a local placeholder and contains no password.
+- Removed fixed credential values from CI. The workflow now creates temporary test values at runtime and uses a local placeholder database configuration.
 
 ### Files changed
 
