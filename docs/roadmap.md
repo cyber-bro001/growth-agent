@@ -9,7 +9,7 @@ This document separates repository implementation from owner-reported live verif
 - SQLAlchemy models and synchronous session factory.
 - Alembic initial schema for users, identities, OAuth state, connected accounts, encrypted credentials, channel snapshots, and daily metrics.
 - Internal bearer-token authentication and Fernet credential encryption.
-- Telegram command dispatch service and protected backend endpoint.
+- Telegram command dispatch service and protected backend endpoint, including personalized /start and /help greetings with profile fallbacks.
 - YouTube OAuth, Data API, and Analytics API integration modules.
 - Deterministic seven-day versus previous-seven-day insight service.
 - Dockerfile, optional local PostgreSQL Compose service, tests, and project documentation.
