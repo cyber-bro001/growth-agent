@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -50,7 +52,7 @@ def test_polling_adapter_routes_command_and_sends_response():
 
     command_request = next(r for r in requests if r.url.path == "/api/v1/telegram/command")
     assert command_request.headers["Authorization"] == "Bearer test-internal-token"
-    assert command_request.json() == {
+    assert json.loads(command_request.content) == {
         "telegram_user_id": "1234",
         "chat_id": "5678",
         "command": "/start",
@@ -61,7 +63,7 @@ def test_polling_adapter_routes_command_and_sends_response():
         "update_id": 101,
     }
     send_request = next(r for r in requests if r.url.path.endswith("/sendMessage"))
-    assert send_request.json() == {
+    assert json.loads(send_request.content) == {
         "chat_id": 5678,
         "text": "Welcome to Mori.",
         "link_preview_options": {"is_disabled": True},
@@ -141,7 +143,7 @@ def test_polling_adapter_handles_commands_mentioning_bot_name():
 
     assert adapter.poll_once() == 1
     command_request = next(r for r in requests if r.url.path == "/api/v1/telegram/command")
-    assert command_request.json()["command"] == "/overview"
+    assert json.loads(command_request.content)["command"] == "/overview"
     client.close()
 
 
