@@ -1,9 +1,12 @@
 from datetime import date, timedelta
+import logging
 from urllib.parse import urlencode
 
 import httpx
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly"
 YOUTUBE_ANALYTICS_READONLY = "https://www.googleapis.com/auth/yt-analytics.readonly"
@@ -78,23 +81,48 @@ def get_daily_analytics(access_token: str, days: int = 14) -> list[dict]:
     # YouTube Analytics data is not necessarily complete for yesterday.
     end_date = date.today() - timedelta(days=2)
     start_date = end_date - timedelta(days=days - 1)
-    response = httpx.get(
-        "https://youtubeanalytics.googleapis.com/v2/reports",
-        params={
-            "ids": "channel==MINE",
-            "startDate": start_date.isoformat(),
-            "endDate": end_date.isoformat(),
-            "metrics": (
-                "views,estimatedMinutesWatched,averageViewDuration,"
-                "subscribersGained,subscribersLost"
-            ),
-            "dimensions": "day",
-            "sort": "day",
-        },
-        headers={"Authorization": "Bearer " + access_token},
-        timeout=30,
-    )
-    response.raise_for_status()
+    try:
+        response = httpx.get(
+            "https://youtubeanalytics.googleapis.com/v2/reports",
+            params={
+                "ids": "channel==MINE",
+                "startDate": start_date.isoformat(),
+                "endDate": end_date.isoformat(),
+                "metrics": (
+                    "views,estimatedMinutesWatched,averageViewDuration,"
+                    "subscribersGained,subscribersLost"
+                ),
+                "dimensions": "day",
+                "sort": "day",
+            },
+            headers={"Authorization": "Bearer " + access_token},
+            timeout=30,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        logger.warning(
+            "YouTube Analytics API returned HTTP %s for report window %s through %s",
+            exc.response.status_code,
+            start_date.isoformat(),
+            end_date.isoformat(),
+        )
+        raise
+    except httpx.RequestError as exc:
+        logger.warning(
+            "YouTube Analytics API request failed (%s) for report window %s through %s",
+            type(exc).__name__,
+            start_date.isoformat(),
+            end_date.isoformat(),
+        )
+        raise
+
     payload = response.json()
     headers = [column["name"] for column in payload.get("columnHeaders", [])]
-    return [dict(zip(headers, row)) for row in payload.get("rows", [])]
+    rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
+    logger.info(
+        "YouTube Analytics report completed for window %s through %s with %s rows",
+        start_date.isoformat(),
+        end_date.isoformat(),
+        len(rows),
+    )
+    return rows
