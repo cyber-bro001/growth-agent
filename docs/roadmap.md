@@ -2,6 +2,10 @@
 
 This document separates repository implementation from owner-reported live verification and remaining work.
 
+## Product objective
+
+Prove that Mori can turn a creator's available channel data into at least one useful, evidence-backed insight. YouTube is the first data source, not the product itself.
+
 ## Foundation in repository
 
 - FastAPI application and versioned API router.
@@ -23,25 +27,29 @@ This document separates repository implementation from owner-reported live verif
 - A diagnostic query found zero persisted daily metric rows at that time.
 - Stored credentials included YouTube read-only and YouTube Analytics read-only scopes.
 
-These checks did not establish that the Analytics API report request succeeded. The new sync implementation now propagates API/network failures instead of converting them into empty results. The actual report outcome still needs to be checked by running the updated branch locally.
+These checks did not establish that the Analytics API report request succeeded. The sync implementation propagates API/network failures instead of converting them into empty results. The actual report outcome still needs to be checked by running the updated branch locally.
 
-## Known gaps
+## Delivery decision: prioritize the first useful insight
 
-- Insight generation does not validate daily date coverage before comparing seven-day periods.
-- Tests for the first observability milestone are committed but have not yet been run locally or confirmed by CI.
-- Telegram Serverless adapter/webhook is not implemented.
-- Readiness endpoint is static and does not test database connectivity.
-- Production deployment, monitoring, rate limiting, audit logging, and key rotation are incomplete.
-- The assistant has not independently verified the live Supabase schema or database state.
+The project has spent enough time on integration foundations. From this point, YouTube work is limited to fixing defects that prevent valid data ingestion or safe operation. We will not expand YouTube dimensions or add more platform integrations before proving the core insight loop.
 
 ## Next sequence
 
-1. Run and verify the analytics sync observability tests on the feature branch.
-2. Evidence quality: make trend analysis coverage-aware so partial reporting days cannot be presented as complete seven-day comparisons.
-3. Intelligence foundation: define a structured evidence model for findings (metric, period, comparison, coverage, limitations) before adding generated explanations.
-4. Video-level analytics: audit supported YouTube reporting dimensions, data availability, quota implications, and product value before deciding on schema changes.
-5. Operational readiness: implement a real database readiness check and establish safe operational logging.
-6. Telegram adapter: implement webhook verification and secure forwarding to the FastAPI command endpoint.
-7. Pilot: deploy and validate the slash-command MVP with a small creator group.
+1. **First useful intelligence loop:** verify that the current YouTube daily report can be ingested; distinguish missing dates from zero activity; make trend comparisons coverage-aware; return a concise finding with its period, evidence, and limitation.
+2. **Creator validation:** demonstrate the flow to 3–5 creators and collect whether the finding is understandable and useful. Record feedback before expanding scope.
+3. **Only after validation:** decide whether to add video-level analytics, generated explanations, scheduled reports, or more platforms based on observed creator needs.
 
-Natural-language interaction, scheduled reports, additional platforms, and a web interface remain later milestones.
+## Explicitly deferred
+
+- Video-level analytics dimensions and filters.
+- LLM-generated analysis or recommendations.
+- Additional social platforms.
+- Telegram Serverless adapter/webhook.
+- Web interface and scheduled reporting.
+- Production deployment hardening beyond fixes required to run a safe pilot.
+
+## Known operational gaps
+
+- Readiness endpoint is static and does not test database connectivity.
+- Production deployment, monitoring, rate limiting, audit logging, and key rotation are incomplete.
+- The assistant has not independently verified the live Supabase schema or database state.
