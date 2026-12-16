@@ -3,7 +3,6 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
