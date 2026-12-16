@@ -121,3 +121,26 @@ Use the existing daily channel metrics to provide three evidence-based views: re
 ### Verification
 
 Implementation and regression tests are committed. Local test and lint results are pending.
+
+
+## 2026-12-16 — Milestone 3: Initial creator-facing performance findings
+
+**Status:** Implementation and regression tests committed; local verification pending.
+
+### Decision
+
+Use existing daily channel metrics to provide three evidence-based views: reach, viewing depth, and subscriber outcome. Keep findings at channel level and avoid claiming that one metric caused another. Do not expand data collection or the database schema for this milestone.
+
+### Implementation
+
+- Added total views and a guarded comparison with the previous complete reporting period.
+- Added total watch time and a views-weighted average view duration.
+- Added subscribers gained, subscribers lost, net subscriber change, and net change per 1,000 views as a descriptive ratio.
+- Added cautious interpretation when reach and average viewing duration move in opposite directions.
+- Retained coverage requirements and explicit limitations when the previous period is incomplete.
+- Added tests for the signal groups, weighted duration, incomplete periods, and missing data.
+- No schema migration or additional platform permission was introduced.
+
+### Verification
+
+Implementation and regression tests are committed. Local test and lint results are pending.
