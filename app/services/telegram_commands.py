@@ -31,7 +31,12 @@ def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
     command = payload.command.lower().split("@", 1)[0]
 
     if command in {"/start", "/help"}:
-        return "Welcome to Growth Agent. I help you understand your channel performance.\n\n" + HELP_TEXT
+        greeting_name = display_name or payload.username or "there"
+        return (
+            f"Hi {greeting_name}, I'm Mori. "
+            "I help you understand your channel performance.\n\n"
+            + HELP_TEXT
+        )
 
     if command == "/connect":
         try:
