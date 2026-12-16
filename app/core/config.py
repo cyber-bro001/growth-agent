@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     # Deliberately required: never silently connect to a developer's local database.
     database_url: str
     internal_api_token: SecretStr | None = None
+    telegram_bot_token: SecretStr | None = None
+    internal_api_base_url: str = "http://127.0.0.1:8000"
+    telegram_api_base_url: str = "https://api.telegram.org"
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:8000/api/v1/youtube/oauth/callback"
