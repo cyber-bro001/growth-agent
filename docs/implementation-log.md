@@ -120,3 +120,47 @@ Use existing daily channel metrics to provide three evidence-based views: reach,
 ### Verification
 
 The service and regression tests are committed. Local test and lint results are pending. Live provider data has not been independently re-verified.
+
+
+## 2026-12-16 — Milestone 4: Telegram long-polling adapter
+
+**Status:** Adapter, configuration, runner, mocked tests, and setup documentation committed; live Telegram verification pending.
+
+### Decision
+
+Connect the existing Telegram command service through the Telegram Bot API using long polling. This avoids requiring a public webhook URL for local development and uses the existing protected FastAPI command endpoint.
+
+### Implementation
+
+- Added a long-polling adapter that receives Telegram updates and forwards supported slash commands to the internal authenticated command endpoint.
+- Added the `TELEGRAM_BOT_TOKEN` setting as a secret and configurable internal API base URL.
+- Added the `mori-telegram` console command.
+- Process only private chats; group and supergroup messages are ignored to prevent analytics and OAuth links from being posted in group conversations.
+- Check Telegram webhook status before polling. If a webhook exists, startup stops with an explanation; the adapter does not remove it automatically.
+- Avoid logging Telegram request URLs or exception messages because Telegram API URLs contain the bot token.
+- Added mocked tests for command forwarding, reply delivery, ignoring ordinary text and group chats, bot-name command mentions, and webhook conflict detection.
+- Updated README, architecture, and roadmap instructions for local setup and operation.
+
+### Files changed
+
+- app/telegram/__init__.py
+- app/telegram/polling.py
+- app/core/config.py
+- .env.example
+- pyproject.toml
+- tests/test_telegram_polling.py
+- README.md
+- docs/architecture.md
+- docs/roadmap.md
+- docs/implementation-log.md
+
+### Verification
+
+Mocked tests are committed but have not been run in the owner's local environment. The real bot token remains in the owner's local `.env` and is not stored in Git. No database migration or new external Python dependency was required.
+
+### Run locally
+
+1. Install the updated project with `pip install -e '.[dev]'`.
+2. Keep `TELEGRAM_BOT_TOKEN` and `INTERNAL_API_TOKEN` in the local `.env`; set `INTERNAL_API_BASE_URL=http://127.0.0.1:8000`.
+3. Run the FastAPI application and `mori-telegram` in separate terminals.
+4. Send `/start` to the bot in a private Telegram chat.
