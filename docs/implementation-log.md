@@ -105,18 +105,18 @@ The implementation and tests are committed. The repository owner pulled commit 7
 
 ### Decision
 
-Use existing daily channel metrics to provide three evidence-based views: reach, viewing depth, and subscriber outcome. Keep findings at channel level and avoid claiming that one metric caused another. Do not expand data collection or the database schema for this milestone.
+Use existing daily channel metrics to provide three evidence-based views: reach, viewing depth, and subscriber outcome. Keep findings at channel level and avoid causal claims. Do not expand data collection or the database schema for this milestone.
 
 ### Implementation
 
 - Added total views and a guarded comparison with the previous complete reporting period.
-- Added total watch time and a views-weighted average view duration.
-- Added subscribers gained, subscribers lost, net subscriber change, and net change per 1,000 views as a descriptive ratio.
+- Added total estimated watch time and a views-weighted average view duration.
+- Added subscribers gained, subscribers lost, net subscriber change, and net change per 1,000 views as a descriptive ratio, not a causal conversion rate.
 - Added cautious interpretation when reach and average viewing duration move in opposite directions.
 - Retained coverage requirements and explicit limitations when the previous period is incomplete.
 - Added tests for the signal groups, weighted duration, incomplete periods, and missing data.
-- No new API metric, database column, migration, or additional platform permission was introduced.
+- No schema migration or additional platform permission was introduced.
 
 ### Verification
 
-Implementation and regression tests are committed. Local test and lint results are pending.
+The service and tests are committed. Local test and lint results are pending. Live provider data has not been independently re-verified.
