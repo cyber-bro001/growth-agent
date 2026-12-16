@@ -14,6 +14,7 @@ Prove that Mori can turn a creator's available channel data into at least one us
 - Alembic initial schema for users, identities, OAuth state, connected accounts, encrypted credentials, channel snapshots, and daily metrics.
 - Internal bearer-token authentication and Fernet credential encryption.
 - Telegram command dispatch service and protected backend endpoint, including personalized /start and /help greetings with profile fallbacks.
+- Telegram Bot API long-polling adapter, private-chat command filtering, webhook preflight check, and `mori-telegram` runner.
 - YouTube OAuth, Data API, and Analytics API integration modules.
 - Deterministic seven-day versus previous-seven-day insight service.
 - Dockerfile, optional local PostgreSQL Compose service, tests, and project documentation.
@@ -28,24 +29,19 @@ Prove that Mori can turn a creator's available channel data into at least one us
 
 These checks did not establish that the Analytics API report request succeeded. The sync implementation propagates provider and network failures instead of converting them into empty results. The actual report outcome still needs to be checked by running the updated branch locally.
 
-## Delivery decision: prioritize the first useful insight
+## Delivery sequence
 
-The project has spent enough time on integration foundations. From this point, YouTube work is limited to fixing defects that prevent valid data ingestion or safe operation. We will not expand YouTube dimensions or add more platform integrations before proving the core insight loop.
-
-## Next sequence
-
-1. **First useful intelligence loop:** return reach, viewing-depth, and subscriber-outcome findings with evidence and limitations. Initial deterministic findings are committed; local verification is pending. Live analytics ingestion still requires a fresh run against the owner's configured environment.
-2. **Creator validation:** demonstrate the flow to 3–5 creators and collect whether the finding is understandable and useful. Record feedback before expanding scope.
-3. **Only after validation:** decide whether to add video-level analytics, generated explanations, scheduled reports, or more platforms based on observed creator needs.
+1. **Connect Telegram and verify the command loop:** pull the feature branch, run the API and polling process, and confirm a private-chat /start reply. The adapter has mocked tests; live Telegram verification is pending.
+2. **Verify the first useful intelligence loop:** run /overview and /insights against the owner's configured environment and confirm valid Analytics ingestion.
+3. **Creator validation:** demonstrate the flow to 3–5 creators and collect whether the finding is understandable and useful. Record feedback before expanding scope.
+4. **Only after validation:** decide whether to add video-level analytics, generated explanations, scheduled reports, or more platforms based on observed creator needs.
 
 ## Explicitly deferred
 
 - Video-level analytics dimensions and filters.
 - LLM-generated analysis or recommendations.
 - Additional social platforms.
-- Telegram Serverless adapter/webhook.
 - Web interface and scheduled reporting.
-- Production deployment hardening beyond fixes required to run a safe pilot.
 
 ## Known operational gaps
 
