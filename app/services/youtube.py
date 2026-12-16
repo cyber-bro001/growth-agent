@@ -112,7 +112,12 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
 
     now = datetime.now(timezone.utc)
     access_token = decrypt_token(credential.access_token_ciphertext)
-    if credential.token_expires_at is None or credential.token_expires_at <= now + timedelta(minutes=2):
+    expires_at = credential.token_expires_at
+    # SQLite may return naive values for DateTime(timezone=True); persisted
+    # application timestamps are UTC, so normalize before comparing.
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at is None or expires_at <= now + timedelta(minutes=2):
         if not credential.refresh_token_ciphertext:
             raise RuntimeError("YouTube authorization needs renewal. Please use /connect.")
         refreshed = refresh_access_token(decrypt_token(credential.refresh_token_ciphertext))
