@@ -98,3 +98,26 @@ Use the latest date targeted by the analytics ingestion window as the end of the
 ### Verification
 
 The implementation and tests are committed. The repository owner pulled commit 7a63e17 and reported: `pytest tests/test_intelligence.py -q` — 4 passed; `pytest -q` — 27 passed; `ruff check app tests migrations` — all checks passed. One non-blocking Starlette deprecation warning remains. This verifies the local test suite, not live Analytics API ingestion. No database migration was introduced.
+
+
+## 2026-12-16 — Milestone 3: First creator-facing performance findings
+
+**Status:** Implementation and regression tests committed; local verification pending.
+
+### Decision
+
+Use the existing daily channel metrics to provide three evidence-based views: reach, viewing depth, and subscriber outcome. Keep findings channel-level and avoid claiming that one metric caused another. Do not expand permissions, ingestion dimensions, or the database schema for this milestone.
+
+### Implementation
+
+- Added total views and a guarded comparison with the previous complete reporting period.
+- Added total watch time and a views-weighted average view duration. Weighting daily average duration by daily views avoids treating low- and high-volume days equally.
+- Added subscribers gained, subscribers lost, net subscriber change, and net change per 1,000 views. This ratio is a descriptive channel-level signal, not a causal attribution or guaranteed conversion rate.
+- Added cautious interpretation when reach and average viewing duration move in opposite directions.
+- Retained the existing coverage requirements and explicit limitations when the previous period is incomplete.
+- Added tests for the three signal groups, weighted duration, incomplete periods, and missing data.
+- No schema migration or additional platform permission was introduced.
+
+### Verification
+
+Implementation and regression tests are committed. Local test and lint results are pending.
