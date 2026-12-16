@@ -25,9 +25,8 @@ Prove that Mori can turn a creator's available channel data into at least one us
 - Local /overview returned channel-level subscriber, lifetime-view, and video counts.
 - Local /insights returned the current insufficient-data message.
 - A diagnostic query found zero persisted daily metric rows at that time.
-- Stored credentials included YouTube read-only and YouTube Analytics read-only scopes.
 
-These checks did not establish that the Analytics API report request succeeded. The sync implementation propagates API/network failures instead of converting them into empty results. The actual report outcome still needs to be checked by running the updated branch locally.
+These checks did not establish that the Analytics API report request succeeded. The sync implementation propagates provider and network failures instead of converting them into empty results. The actual report outcome still needs to be checked by running the updated branch locally.
 
 ## Delivery decision: prioritize the first useful insight
 
