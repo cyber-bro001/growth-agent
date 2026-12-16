@@ -34,7 +34,7 @@ The project has spent enough time on integration foundations. From this point, Y
 
 ## Next sequence
 
-1. **First useful intelligence loop:** verify that the current YouTube daily report can be ingested; distinguish missing dates from zero activity; make trend comparisons coverage-aware; return a concise finding with its period, evidence, and limitation.
+1. **First useful intelligence loop:** return reach, viewing-depth, and subscriber-outcome findings with evidence and limitations. Initial deterministic findings are committed; local verification is pending. Live analytics ingestion still requires a fresh run against the owner's configured environment.
 2. **Creator validation:** demonstrate the flow to 3–5 creators and collect whether the finding is understandable and useful. Record feedback before expanding scope.
 3. **Only after validation:** decide whether to add video-level analytics, generated explanations, scheduled reports, or more platforms based on observed creator needs.
 
