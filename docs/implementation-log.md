@@ -56,3 +56,23 @@ The assistant cannot execute the owner's local environment. Tests and lint have 
 ### Next
 
 Run the test suite and lint on the feature branch. Then address evidence coverage in the insight engine so missing reporting dates cannot be treated as complete seven-day periods.
+
+
+## 2026-12-16 — Personalized Telegram welcome greeting
+
+**Status:** Implemented on feat/intelligence-engine-foundation; local verification pending.
+
+### Decision and rationale
+
+Use the Telegram profile fields already present on the authenticated command payload to personalize /start and /help. Prefer the combined first and last name, fall back to the Telegram username, and use "there" when neither is supplied. Do not add a database lookup: the command service already passes profile data into identity resolution, and get_or_create_telegram_user returns the canonical User rather than UserIdentity.
+
+### Implementation
+
+- Replaced invalid User.display_name and User.username access with values already normalized from TelegramCommandRequest.
+- Added a safe greeting fallback chain: display name, username, then "there".
+- Added API-level regression tests for a full display name, username fallback, and missing-profile fallback.
+- No schema, migration, or identity-service changes were needed.
+
+### Verification
+
+Pending local pytest and Ruff results from the repository owner.
