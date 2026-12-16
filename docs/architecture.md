@@ -29,9 +29,9 @@ The backend endpoint is not a public Telegram webhook; only a trusted adapter us
 
 /connect → short-lived, single-use OAuth state → Google authorization → callback validates and consumes state → code exchange → channel and encrypted credentials saved → /overview or /insights refreshes channel snapshots and daily metrics.
 
-OAuth tokens are encrypted before storage. Raw OAuth state is not stored; its SHA-256 hash is stored instead.
+OAuth credentials are protected before storage. Temporary authorization state is stored only as a one-way hash.
 
-Analytics collection and insight generation are separate responsibilities. The integration logs report date windows, row counts, HTTP status failures, and network failure types. Analytics HTTP/network failures propagate to the command boundary rather than being represented as empty reports. A successful empty report remains a distinct valid outcome. The sync service fetches the report before staging a new channel snapshot, preventing a failed report from leaving a partial snapshot in the session. See docs/decisions/0001-analytics-sync-observability.md.
+Analytics collection and insight generation are separate responsibilities. The integration logs report date windows, row counts, and safe failure classifications. Analytics HTTP/network failures propagate to the command boundary rather than being represented as empty reports. A successful empty report remains a distinct valid outcome. The sync service fetches the report before staging a new channel snapshot, preventing a failed report from leaving a partial snapshot in the session. See docs/decisions/0001-analytics-sync-observability.md.
 
 ## Identity model
 
@@ -55,6 +55,6 @@ users.id is the internal canonical UUID. user_identities maps a provider identit
 
 The owner reports successful local Google OAuth completion and retrieval of channel-level statistics for the connected channel. This verifies the local OAuth-to-channel-overview path, not daily Analytics API ingestion.
 
-The latest reported diagnostic found zero persisted daily metric rows. The updated implementation now preserves Analytics API failures instead of silently treating them as empty results. The actual Analytics API outcome still requires a run against the owner's configured environment.
+The latest reported diagnostic found zero persisted daily metric rows. The updated implementation preserves analytics collection failures instead of silently treating them as empty results. The actual Analytics API outcome still requires a run against the owner's configured environment.
 
 The Telegram Serverless adapter/webhook is not implemented. /health/ready is static and does not test database connectivity. Production deployment, monitoring, rate limiting, audit logging, and key rotation remain incomplete.
