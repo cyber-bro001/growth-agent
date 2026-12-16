@@ -164,3 +164,30 @@ Mocked tests are committed but have not been run in the owner's local environmen
 2. Keep `TELEGRAM_BOT_TOKEN` and `INTERNAL_API_TOKEN` in the local `.env`; set `INTERNAL_API_BASE_URL=http://127.0.0.1:8000`.
 3. Run the FastAPI application and `mori-telegram` in separate terminals.
 4. Send `/start` to the bot in a private Telegram chat.
+
+
+## 2026-12-16 — Milestone 4: Telegram long-polling adapter
+
+**Status:** Adapter, configuration, runner, mocked tests, and setup documentation committed; live Telegram verification pending.
+
+### Decision
+
+Use Telegram Bot API long polling to connect the existing command service without requiring a public webhook URL for local development.
+
+### Implementation
+
+- Added a long-polling adapter that forwards private-chat slash commands to the existing authenticated FastAPI command endpoint and sends responses back to Telegram.
+- Added secret `TELEGRAM_BOT_TOKEN` configuration, configurable internal API base URL, and the `mori-telegram` console command.
+- Ignore group and supergroup messages to prevent analytics and OAuth links being exposed in group conversations.
+- Check webhook status before polling; refuse to start if a webhook is configured and do not remove it automatically.
+- Avoid logging Telegram request URLs or exception messages because Telegram API URLs contain the bot token.
+- Added mocked tests for command forwarding, replies, ordinary-text and group-chat filtering, bot-name mentions, and webhook conflict detection.
+- Updated README, architecture, and roadmap for local setup and operation.
+
+### Verification and security
+
+Mocked tests are committed but have not yet been run in the owner's local environment. The real bot token remains in the owner's local `.env` and is not stored in Git. No database migration or new external Python dependency was required.
+
+### Local run
+
+Install with `pip install -e '.[dev]'`, keep `TELEGRAM_BOT_TOKEN` and `INTERNAL_API_TOKEN` in `.env`, run FastAPI and `mori-telegram` in separate terminals, then send `/start` to the bot in a private chat.
