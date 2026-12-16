@@ -31,7 +31,7 @@ The backend endpoint is not a public Telegram webhook; only a trusted adapter us
 
 OAuth tokens are encrypted before storage. Raw OAuth state is not stored; its SHA-256 hash is stored instead.
 
-Analytics collection and insight generation are separate responsibilities. A successful empty report must not be conflated with an API/network failure. See decisions/0001-analytics-sync-observability.md.
+Analytics collection and insight generation are separate responsibilities. The integration logs report date windows, row counts, HTTP status failures, and network failure types. Analytics HTTP/network failures propagate to the command boundary rather than being represented as empty reports. A successful empty report remains a distinct valid outcome. The sync service fetches the report before staging a new channel snapshot, preventing a failed report from leaving a partial snapshot in the session. See docs/decisions/0001-analytics-sync-observability.md.
 
 ## Identity model
 
@@ -55,8 +55,6 @@ users.id is the internal canonical UUID. user_identities maps a provider identit
 
 The owner reports successful local Google OAuth completion and retrieval of channel-level statistics for the connected channel. This verifies the local OAuth-to-channel-overview path, not daily Analytics API ingestion.
 
-The owner also reports running the command flow against the configured local database. The assistant has not independently inspected the live database or verified the deployed Supabase schema.
-
-Daily analytics ingestion remains unverified: the latest reported diagnostic found zero persisted daily metric rows. The current sync code suppresses Analytics API HTTP errors, so the cause is undetermined. ADR 0001 defines the diagnostic work required before interpreting this as an absence of channel data.
+The latest reported diagnostic found zero persisted daily metric rows. The updated implementation now preserves Analytics API failures instead of silently treating them as empty results. The actual Analytics API outcome still requires a run against the owner's configured environment.
 
 The Telegram Serverless adapter/webhook is not implemented. /health/ready is static and does not test database connectivity. Production deployment, monitoring, rate limiting, audit logging, and key rotation remain incomplete.
