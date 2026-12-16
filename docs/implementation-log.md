@@ -97,4 +97,4 @@ Use the latest date targeted by the analytics ingestion window as the end of the
 
 ### Verification
 
-The implementation and tests are committed. Local test and lint results are pending; no claim of runtime verification is made.
+The implementation and tests are committed. The repository owner pulled commit 7a63e17 and reported: `pytest tests/test_intelligence.py -q` — 4 passed; `pytest -q` — 27 passed; `ruff check app tests migrations` — all checks passed. One non-blocking Starlette deprecation warning remains. This verifies the local test suite, not live Analytics API ingestion. No database migration was introduced.
