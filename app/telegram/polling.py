@@ -48,6 +48,14 @@ class TelegramPollingAdapter:
             raise RuntimeError(f"Telegram API rejected {method}.")
         return result.get("result")
 
+    def verify_polling_available(self) -> None:
+        webhook = self._telegram_call("getWebhookInfo", {})
+        if isinstance(webhook, dict) and webhook.get("url"):
+            raise RuntimeError(
+                "This bot currently has a webhook configured. Remove that webhook "
+                "before using long polling; the adapter will not change it automatically."
+            )
+
     def _send_message(self, chat_id: int | str, text: str) -> None:
         for chunk in self._split_message(text):
             self._telegram_call(
@@ -80,6 +88,9 @@ class TelegramPollingAdapter:
         sender = message.get("from")
         chat = message.get("chat")
         if not isinstance(text, str) or not isinstance(sender, dict) or not isinstance(chat, dict):
+            return
+        # Creator analytics and OAuth links must never be exposed in group chats.
+        if chat.get("type") != "private":
             return
 
         parts = text.strip().split(maxsplit=1)
@@ -131,6 +142,7 @@ class TelegramPollingAdapter:
         return len(updates)
 
     def run_forever(self, retry_delay_seconds: float = 3.0) -> None:
+        self.verify_polling_available()
         logger.info("Mori Telegram polling adapter started.")
         while True:
             try:
