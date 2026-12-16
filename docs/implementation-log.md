@@ -76,3 +76,25 @@ Use the Telegram profile fields already present on the authenticated command pay
 ### Verification
 
 Pending local pytest and Ruff results from the repository owner.
+
+
+## 2026-12-16 — Milestone 2: Coverage-aware reporting windows
+
+**Status:** Implementation and regression tests committed; local verification pending.
+
+### Decision
+
+Use the latest date targeted by the analytics ingestion window as the end of the reporting periods. Require seven distinct daily records in a period before describing it as a complete seven-day period. Do not interpret absent dates as zero activity.
+
+### Implementation
+
+- Aligned the insight periods with the analytics report end date, which is two days before the current date.
+- Require complete coverage for the latest seven-day period before reporting a seven-day total or trend.
+- Require complete coverage for the preceding seven-day period before calculating a percentage comparison.
+- When the recent period is complete but the previous period is incomplete, report the recent total and explicitly withhold the comparison.
+- Added regression tests for two complete periods, incomplete recent coverage, incomplete previous coverage, and no recent records.
+- No database schema change was introduced.
+
+### Verification
+
+The implementation and tests are committed. Local test and lint results are pending; no claim of runtime verification is made.
