@@ -10,7 +10,7 @@ Natural-language chat, scheduled reports, additional platforms, and a web interf
 
 ## Logical components
 
-1. Interface adapter — receives Telegram updates and translates supported slash commands into backend requests. It must remain thin; the Telegram Serverless adapter is not implemented.
+1. Telegram polling adapter — receives private-chat updates from the Telegram Bot API and translates supported slash commands into authenticated backend requests.
 2. FastAPI application — exposes the backend API and coordinates request handling.
 3. Application services — implement identity resolution, command dispatch, YouTube account connection, analytics synchronization, and deterministic insight generation.
 4. Platform integrations — encapsulate Google OAuth, YouTube Data API, and YouTube Analytics API HTTP calls.
@@ -21,9 +21,11 @@ Natural-language chat, scheduled reports, additional platforms, and a web interf
 
 ### Telegram command
 
-Telegram update → adapter (pending) → authenticated POST /api/v1/telegram/command → command service → identity / YouTube / insight services → SQLAlchemy → PostgreSQL → response → Telegram adapter.
+Telegram Bot API long polling → private-chat command filter → authenticated POST /api/v1/telegram/command → command service → identity / YouTube / insight services → SQLAlchemy → PostgreSQL → response → Telegram sendMessage.
 
-The backend endpoint is not a public Telegram webhook; only a trusted adapter using the internal bearer token should call it. The command service personalizes /start and /help from the Telegram request profile (first and last name, then username, then a generic greeting); it does not use display names as identity keys.
+The adapter uses the bot token only for Telegram API calls and the internal bearer token only for the protected FastAPI endpoint. The backend endpoint is not a public Telegram webhook. Before polling, the adapter checks getWebhookInfo and refuses to start if a webhook is configured; it never removes the webhook automatically. Group and supergroup messages are ignored so analytics and OAuth links are not exposed in group chats. Telegram API URLs contain the bot token, so logs record exception types rather than full request URLs or exception messages.
+
+The command service personalizes /start and /help from the Telegram request profile (first and last name, then username, then a generic greeting); it does not use display names as identity keys.
 
 ### YouTube connection and analytics
 
@@ -46,6 +48,7 @@ users.id is the internal canonical UUID. user_identities maps a provider identit
 - app/integrations/: external platform clients.
 - app/models/: persistence models.
 - app/services/: application and business logic.
+- app/telegram/: Telegram Bot API polling adapter.
 - migrations/: Alembic schema history.
 - tests/: automated tests.
 - docs/decisions/: architecture decision records.
@@ -57,4 +60,4 @@ The owner reports successful local Google OAuth completion and retrieval of chan
 
 The latest reported diagnostic found zero persisted daily metric rows. The updated implementation preserves analytics collection failures instead of silently treating them as empty results. The actual Analytics API outcome still requires a run against the owner's configured environment.
 
-The Telegram Serverless adapter/webhook is not implemented. /health/ready is static and does not test database connectivity. Production deployment, monitoring, rate limiting, audit logging, and key rotation remain incomplete.
+The Telegram long-polling adapter and mocked tests are implemented. A successful live Telegram exchange has not yet been verified. /health/ready is static and does not test database connectivity. Production deployment, monitoring, rate limiting, audit logging, and key rotation remain incomplete.
