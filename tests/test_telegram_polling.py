@@ -1,4 +1,5 @@
 import httpx
+import pytest
 
 from app.telegram.polling import TelegramPollingAdapter
 
@@ -24,7 +25,7 @@ def test_polling_adapter_routes_command_and_sends_response():
                                     "first_name": "Ada",
                                     "last_name": "Lovelace",
                                 },
-                                "chat": {"id": 5678},
+                                "chat": {"id": 5678, "type": "private"},
                             },
                         }
                     ],
@@ -49,16 +50,22 @@ def test_polling_adapter_routes_command_and_sends_response():
 
     command_request = next(r for r in requests if r.url.path == "/api/v1/telegram/command")
     assert command_request.headers["Authorization"] == "Bearer test-internal-token"
-    assert command_request.read() == (
-        b'{"telegram_user_id":"1234","chat_id":"5678","command":"/start",'
-        b'"args":"","username":"creator","first_name":"Ada","last_name":"Lovelace",'
-        b'"update_id":101}'
-    )
+    assert command_request.json() == {
+        "telegram_user_id": "1234",
+        "chat_id": "5678",
+        "command": "/start",
+        "args": "",
+        "username": "creator",
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "update_id": 101,
+    }
     send_request = next(r for r in requests if r.url.path.endswith("/sendMessage"))
-    assert send_request.read() == (
-        b'{"chat_id":5678,"text":"Welcome to Mori.",'
-        b'"link_preview_options":{"is_disabled":true}}'
-    )
+    assert send_request.json() == {
+        "chat_id": 5678,
+        "text": "Welcome to Mori.",
+        "link_preview_options": {"is_disabled": True},
+    }
     client.close()
 
 
@@ -67,8 +74,6 @@ def test_polling_adapter_ignores_non_command_messages():
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        if request.url.path.endswith("/sendMessage"):
-            return httpx.Response(200, json={"ok": True, "result": {}})
         return httpx.Response(
             200,
             json={
@@ -79,7 +84,7 @@ def test_polling_adapter_ignores_non_command_messages():
                         "message": {
                             "text": "Hello Mori",
                             "from": {"id": 1234},
-                            "chat": {"id": 5678},
+                            "chat": {"id": 5678, "type": "private"},
                         },
                     }
                 ],
@@ -119,7 +124,7 @@ def test_polling_adapter_handles_commands_mentioning_bot_name():
                         "message": {
                             "text": "/overview@MoriBot",
                             "from": {"id": 1234},
-                            "chat": {"id": 5678},
+                            "chat": {"id": 5678, "type": "private"},
                         },
                     }
                 ],
@@ -136,5 +141,62 @@ def test_polling_adapter_handles_commands_mentioning_bot_name():
 
     assert adapter.poll_once() == 1
     command_request = next(r for r in requests if r.url.path == "/api/v1/telegram/command")
-    assert b'"/overview"' in command_request.read()
+    assert command_request.json()["command"] == "/overview"
+    client.close()
+
+
+def test_polling_adapter_ignores_group_chats():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "result": [
+                    {
+                        "update_id": 104,
+                        "message": {
+                            "text": "/insights",
+                            "from": {"id": 1234},
+                            "chat": {"id": -100123, "type": "supergroup"},
+                        },
+                    }
+                ],
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = TelegramPollingAdapter(
+        bot_token="test-bot-token",
+        internal_api_token="test-internal-token",
+        telegram_api_base_url="https://telegram.test",
+        client=client,
+    )
+
+    assert adapter.poll_once() == 1
+    assert len(requests) == 1
+    assert requests[0].url.path.endswith("/getUpdates")
+    client.close()
+
+
+def test_polling_adapter_refuses_to_start_when_webhook_is_configured():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/getWebhookInfo")
+        return httpx.Response(
+            200,
+            json={"ok": True, "result": {"url": "https://example.test/telegram-webhook"}},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = TelegramPollingAdapter(
+        bot_token="test-bot-token",
+        internal_api_token="test-internal-token",
+        telegram_api_base_url="https://telegram.test",
+        client=client,
+    )
+
+    with pytest.raises(RuntimeError, match="webhook configured"):
+        adapter.verify_polling_available()
     client.close()
