@@ -108,7 +108,8 @@ def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
     return channel_name
 
 
-def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
+def sync_youtube_channel(db: Session, account: ConnectedAccount) -> None:
+    """Refresh and persist channel-level statistics without requiring Analytics API access."""
     stage = "credential_lookup"
     try:
         credential = db.get(OAuthCredential, account.id)
@@ -116,22 +117,17 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
             raise RuntimeError("No stored YouTube credentials.")
 
         now = datetime.now(timezone.utc)
-
         stage = "access_token_decryption"
         access_token = decrypt_token(credential.access_token_ciphertext)
 
         expires_at = credential.token_expires_at
-        # SQLite may return naive values for DateTime(timezone=True); persisted
-        # application timestamps are UTC, so normalize before comparing.
         if expires_at is not None and expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
 
         if expires_at is None or expires_at <= now + timedelta(minutes=2):
             if not credential.refresh_token_ciphertext:
                 stage = "refresh_token_missing"
-                raise RuntimeError(
-                    "YouTube authorization has no refresh token. Please reconnect."
-                )
+                raise RuntimeError("YouTube authorization has no refresh token. Please reconnect.")
 
             stage = "refresh_token_decryption"
             refresh_token = decrypt_token(credential.refresh_token_ciphertext)
@@ -148,12 +144,7 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
         stage = "youtube_channel_fetch"
         channel = get_channel(access_token)
 
-        # Fetch the report before staging the channel snapshot. If Analytics
-        # fails, the session contains no misleading partial snapshot.
-        stage = "youtube_analytics_fetch"
-        rows = get_daily_analytics(access_token)
-
-        stage = "analytics_persistence"
+        stage = "channel_snapshot_persistence"
         stats = channel.get("statistics", {})
         name = channel.get("snippet", {}).get("title", account.account_name)
         db.add(
@@ -166,7 +157,44 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
                 video_count=_int_or_none(stats.get("videoCount")),
             )
         )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        if status_code is not None:
+            logger.error(
+                "YouTube channel refresh failed at stage=%s; exception_type=%s; http_status=%s",
+                stage,
+                type(exc).__name__,
+                status_code,
+            )
+        else:
+            logger.error(
+                "YouTube channel refresh failed at stage=%s; exception_type=%s",
+                stage,
+                type(exc).__name__,
+            )
+        raise
 
+
+def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
+    # Channel statistics are committed independently. An Analytics API failure
+    # must not erase a valid channel snapshot or prevent /overview from working.
+    sync_youtube_channel(db, account)
+
+    stage = "analytics_credential_lookup"
+    try:
+        credential = db.get(OAuthCredential, account.id)
+        if credential is None:
+            raise RuntimeError("No stored YouTube credentials.")
+
+        stage = "analytics_access_token_decryption"
+        access_token = decrypt_token(credential.access_token_ciphertext)
+
+        stage = "youtube_analytics_fetch"
+        rows = get_daily_analytics(access_token)
+
+        stage = "analytics_persistence"
         for row in rows:
             raw_day = row.get("day")
             if not raw_day:
@@ -198,20 +226,17 @@ def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
         db.commit()
     except Exception as exc:
         db.rollback()
-
-        # Log the failing stage and safe metadata only. Never log exception
-        # messages, request URLs, authorization codes, or token values.
         status_code = getattr(getattr(exc, "response", None), "status_code", None)
         if status_code is not None:
             logger.error(
-                "YouTube sync failed at stage=%s; exception_type=%s; http_status=%s",
+                "YouTube Analytics sync failed at stage=%s; exception_type=%s; http_status=%s",
                 stage,
                 type(exc).__name__,
                 status_code,
             )
         else:
             logger.error(
-                "YouTube sync failed at stage=%s; exception_type=%s",
+                "YouTube Analytics sync failed at stage=%s; exception_type=%s",
                 stage,
                 type(exc).__name__,
             )

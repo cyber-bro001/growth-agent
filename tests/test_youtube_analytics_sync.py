@@ -32,6 +32,33 @@ def _connected_account(db_session):
     return account
 
 
+def test_channel_sync_persists_overview_without_calling_analytics(db_session, monkeypatch):
+    account = _connected_account(db_session)
+    monkeypatch.setattr(youtube_service, "decrypt_token", lambda token: "test-access-token")
+    monkeypatch.setattr(
+        youtube_service,
+        "get_channel",
+        lambda token: {
+            "snippet": {"title": "Test channel"},
+            "statistics": {"subscriberCount": "12", "viewCount": "345", "videoCount": "4"},
+        },
+    )
+    monkeypatch.setattr(
+        youtube_service,
+        "get_daily_analytics",
+        lambda token: (_ for _ in ()).throw(AssertionError("Analytics must not run for overview")),
+    )
+
+    youtube_service.sync_youtube_channel(db_session, account)
+
+    snapshot = db_session.scalar(select(ChannelSnapshot))
+    assert snapshot is not None
+    assert snapshot.channel_name == "Test channel"
+    assert snapshot.subscriber_count == 12
+    assert snapshot.total_view_count == 345
+    assert snapshot.video_count == 4
+
+
 def test_successful_empty_analytics_report_is_a_successful_sync(db_session, monkeypatch):
     account = _connected_account(db_session)
     monkeypatch.setattr(youtube_service, "decrypt_token", lambda token: "test-access-token")
@@ -53,13 +80,16 @@ def test_successful_empty_analytics_report_is_a_successful_sync(db_session, monk
     assert metric_count == 0
 
 
-def test_analytics_http_failure_propagates_without_staging_snapshot(db_session, monkeypatch):
+def test_analytics_http_failure_preserves_channel_snapshot(db_session, monkeypatch):
     account = _connected_account(db_session)
     monkeypatch.setattr(youtube_service, "decrypt_token", lambda token: "test-access-token")
     monkeypatch.setattr(
         youtube_service,
         "get_channel",
-        lambda token: {"snippet": {"title": "Test channel"}, "statistics": {}},
+        lambda token: {
+            "snippet": {"title": "Test channel"},
+            "statistics": {"subscriberCount": "12", "viewCount": "345", "videoCount": "4"},
+        },
     )
     request = httpx.Request("GET", "https://youtubeanalytics.googleapis.com/v2/reports")
     response = httpx.Response(403, request=request)
@@ -75,7 +105,7 @@ def test_analytics_http_failure_propagates_without_staging_snapshot(db_session, 
 
     snapshot_count = db_session.scalar(select(func.count()).select_from(ChannelSnapshot))
     metric_count = db_session.scalar(select(func.count()).select_from(DailyChannelMetric))
-    assert snapshot_count == 0
+    assert snapshot_count == 1
     assert metric_count == 0
 
 

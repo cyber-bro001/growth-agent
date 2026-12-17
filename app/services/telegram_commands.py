@@ -8,7 +8,11 @@ from app.models.analytics import ChannelSnapshot
 from app.models.social import ConnectedAccount
 from app.services.identity import get_or_create_telegram_user
 from app.services.intelligence import build_channel_insights
-from app.services.youtube import create_youtube_authorization_url, sync_youtube_analytics
+from app.services.youtube import (
+    create_youtube_authorization_url,
+    sync_youtube_analytics,
+    sync_youtube_channel,
+)
 
 HELP_TEXT = (
     "Growth Agent commands\n\n"
@@ -18,6 +22,28 @@ HELP_TEXT = (
     "/insights — compare recent channel performance\n"
     "/help — show available commands"
 )
+
+
+def _sync_error_message(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status == 401:
+            return (
+                "Google rejected the saved authorization. Send /connect to reconnect "
+                "your YouTube channel."
+            )
+        if status == 403:
+            return (
+                "Google denied access to YouTube data (HTTP 403). Check that the "
+                "YouTube Data API and YouTube Analytics API are enabled and that "
+                "the connection has read-only access."
+            )
+        if status == 429 or status >= 500:
+            return "Google is temporarily limiting or failing requests. Please retry shortly."
+        return f"Google returned an unexpected response (HTTP {status}). Please retry later."
+    if isinstance(exc, httpx.RequestError):
+        return "Mori could not reach Google right now. Your connection was not changed; please retry."
+    return "YouTube refresh failed. No new data was generated. Please retry shortly."
 
 
 def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
@@ -64,30 +90,15 @@ def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
             return "You have not connected a YouTube channel yet. Send /connect to begin."
 
         try:
-            sync_youtube_analytics(db, account)
+            if command == "/overview":
+                # Basic channel statistics do not depend on Analytics API availability.
+                sync_youtube_channel(db, account)
+            else:
+                sync_youtube_analytics(db, account)
         except SQLAlchemyError:
-            # Let the HTTP boundary return 503 so Telegram polling backs off and retries.
             raise
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if status == 401:
-                return (
-                    "Google rejected the saved authorization. Send /connect to reconnect "
-                    "your YouTube channel."
-                )
-            if status == 403:
-                return (
-                    "Google denied access to YouTube data (HTTP 403). Check that the "
-                    "YouTube Data API and YouTube Analytics API are enabled and that "
-                    "the connection has read-only access."
-                )
-            if status == 429 or status >= 500:
-                return "Google is temporarily limiting or failing requests. Please retry shortly."
-            return f"Google returned an unexpected response (HTTP {status}). Please retry later."
-        except httpx.RequestError:
-            return "Mori could not reach Google right now. Your connection was not changed; please retry."
-        except Exception:
-            return "YouTube refresh failed. No new insights were generated. Please retry shortly."
+        except Exception as exc:
+            return _sync_error_message(exc)
 
         snapshot = db.scalar(
             select(ChannelSnapshot)
