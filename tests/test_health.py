@@ -14,8 +14,21 @@ def test_liveness_endpoint(client):
     assert response.json() == {"status": "ok"}
 
 
-def test_readiness_endpoint_is_currently_a_static_placeholder(client):
+def test_readiness_endpoint_checks_database(client):
     response = client.get("/api/v1/health/ready")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ready"}
+
+
+def test_readiness_returns_service_unavailable_when_database_fails(client, db_session, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    def fail_query(*args, **kwargs):
+        raise OperationalError("SELECT 1", {}, OSError("database offline"))
+
+    monkeypatch.setattr(db_session, "execute", fail_query)
+    response = client.get("/api/v1/health/ready")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database is unavailable."

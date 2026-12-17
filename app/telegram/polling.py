@@ -89,7 +89,6 @@ class TelegramPollingAdapter:
         chat = message.get("chat")
         if not isinstance(text, str) or not isinstance(sender, dict) or not isinstance(chat, dict):
             return
-        # Creator analytics and OAuth links must never be exposed in group chats.
         if chat.get("type") != "private":
             return
 
@@ -133,9 +132,13 @@ class TelegramPollingAdapter:
             try:
                 self.handle_update(update)
             except Exception as exc:
-                # Never log request URLs or exception messages: Telegram bot tokens are in API URLs.
-                logger.warning("Telegram update processing failed (%s).", type(exc).__name__)
-                break
+                # Keep the failed update unacknowledged. run_forever catches this and backs off
+                # before asking Telegram for the same update again.
+                logger.warning(
+                    "Telegram update processing failed (%s); update will be retried.",
+                    type(exc).__name__,
+                )
+                raise
             update_id = update.get("update_id")
             if isinstance(update_id, int):
                 self._offset = update_id + 1
@@ -151,7 +154,6 @@ class TelegramPollingAdapter:
                 logger.info("Mori Telegram polling adapter stopped.")
                 return
             except Exception as exc:
-                # Keep credentials and token-bearing Telegram URLs out of logs.
                 logger.warning("Telegram polling request failed (%s).", type(exc).__name__)
                 time.sleep(retry_delay_seconds)
 

@@ -1,4 +1,6 @@
+import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1.schemas import TelegramCommandRequest
@@ -63,11 +65,29 @@ def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
 
         try:
             sync_youtube_analytics(db, account)
+        except SQLAlchemyError:
+            # Let the HTTP boundary return 503 so Telegram polling backs off and retries.
+            raise
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 401:
+                return (
+                    "Google rejected the saved authorization. Send /connect to reconnect "
+                    "your YouTube channel."
+                )
+            if status == 403:
+                return (
+                    "Google denied access to YouTube data (HTTP 403). Check that the "
+                    "YouTube Data API and YouTube Analytics API are enabled and that "
+                    "the connection has read-only access."
+                )
+            if status == 429 or status >= 500:
+                return "Google is temporarily limiting or failing requests. Please retry shortly."
+            return f"Google returned an unexpected response (HTTP {status}). Please retry later."
+        except httpx.RequestError:
+            return "Mori could not reach Google right now. Your connection was not changed; please retry."
         except Exception:
-            return (
-                "I could not refresh YouTube data right now. Please try again shortly. "
-                "Your connection may need renewal with /connect."
-            )
+            return "YouTube refresh failed. No new insights were generated. Please retry shortly."
 
         snapshot = db.scalar(
             select(ChannelSnapshot)

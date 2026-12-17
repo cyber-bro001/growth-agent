@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 import logging
+import time
 from urllib.parse import urlencode
 
 import httpx
@@ -10,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly"
 YOUTUBE_ANALYTICS_READONLY = "https://www.googleapis.com/auth/yt-analytics.readonly"
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 def build_google_oauth_url(state: str) -> str:
@@ -63,14 +65,51 @@ def refresh_access_token(refresh_token: str) -> dict:
     return response.json()
 
 
+def _get_with_retry(
+    url: str,
+    *,
+    params: dict,
+    headers: dict,
+    timeout: float,
+    max_attempts: int = 3,
+) -> httpx.Response:
+    """Retry safe YouTube GETs on transient network, rate-limit, and server failures."""
+    for attempt in range(max_attempts):
+        try:
+            response = httpx.get(
+                url,
+                params=params,
+                headers=headers,
+                timeout=timeout,
+            )
+        except httpx.RequestError:
+            if attempt + 1 >= max_attempts:
+                raise
+            time.sleep(0.5 * (2**attempt))
+            continue
+
+        if response.status_code in RETRYABLE_STATUS_CODES and attempt + 1 < max_attempts:
+            retry_after = response.headers.get("Retry-After")
+            try:
+                delay = min(max(float(retry_after), 0.0), 5.0) if retry_after else 0.5 * (2**attempt)
+            except ValueError:
+                delay = 0.5 * (2**attempt)
+            time.sleep(delay)
+            continue
+
+        response.raise_for_status()
+        return response
+
+    raise RuntimeError("YouTube request exhausted its retry attempts.")
+
+
 def get_channel(access_token: str) -> dict:
-    response = httpx.get(
+    response = _get_with_retry(
         "https://www.googleapis.com/youtube/v3/channels",
         params={"part": "id,snippet,statistics", "mine": "true"},
         headers={"Authorization": "Bearer " + access_token},
         timeout=20,
     )
-    response.raise_for_status()
     items = response.json().get("items", [])
     if not items:
         raise ValueError("No YouTube channel was returned for this Google account.")
@@ -78,11 +117,14 @@ def get_channel(access_token: str) -> dict:
 
 
 def get_daily_analytics(access_token: str, days: int = 14) -> list[dict]:
+    if days < 1 or days > 90:
+        raise ValueError("Analytics report window must be between 1 and 90 days.")
+
     # YouTube Analytics data is not necessarily complete for yesterday.
     end_date = date.today() - timedelta(days=2)
     start_date = end_date - timedelta(days=days - 1)
     try:
-        response = httpx.get(
+        response = _get_with_retry(
             "https://youtubeanalytics.googleapis.com/v2/reports",
             params={
                 "ids": "channel==MINE",
@@ -98,7 +140,6 @@ def get_daily_analytics(access_token: str, days: int = 14) -> list[dict]:
             headers={"Authorization": "Bearer " + access_token},
             timeout=30,
         )
-        response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         logger.warning(
             "YouTube Analytics API returned HTTP %s for report window %s through %s",
@@ -117,8 +158,22 @@ def get_daily_analytics(access_token: str, days: int = 14) -> list[dict]:
         raise
 
     payload = response.json()
-    headers = [column["name"] for column in payload.get("columnHeaders", [])]
-    rows = [dict(zip(headers, row)) for row in payload.get("rows", [])]
+    column_headers = payload.get("columnHeaders", [])
+    raw_rows = payload.get("rows", [])
+    if not isinstance(column_headers, list) or not isinstance(raw_rows, list):
+        raise ValueError("YouTube Analytics returned an invalid report structure.")
+
+    headers = [
+        column.get("name")
+        for column in column_headers
+        if isinstance(column, dict) and isinstance(column.get("name"), str)
+    ]
+    if raw_rows and not headers:
+        raise ValueError("YouTube Analytics returned rows without column headers.")
+    if any(not isinstance(row, list) or len(row) != len(headers) for row in raw_rows):
+        raise ValueError("YouTube Analytics returned a row that does not match its column headers.")
+
+    rows = [dict(zip(headers, row)) for row in raw_rows]
     logger.info(
         "YouTube Analytics report completed for window %s through %s with %s rows",
         start_date.isoformat(),
