@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,8 @@ from app.integrations.youtube import (
 from app.models.analytics import ChannelSnapshot, DailyChannelMetric
 from app.models.identity import OAuthState
 from app.models.social import ConnectedAccount, OAuthCredential
+
+logger = logging.getLogger(__name__)
 
 
 def create_youtube_authorization_url(db: Session, user_id: uuid.UUID) -> str:
@@ -106,69 +109,113 @@ def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
 
 
 def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
-    credential = db.get(OAuthCredential, account.id)
-    if credential is None:
-        raise RuntimeError("No stored YouTube credentials.")
+    stage = "credential_lookup"
+    try:
+        credential = db.get(OAuthCredential, account.id)
+        if credential is None:
+            raise RuntimeError("No stored YouTube credentials.")
 
-    now = datetime.now(timezone.utc)
-    access_token = decrypt_token(credential.access_token_ciphertext)
-    expires_at = credential.token_expires_at
-    # SQLite may return naive values for DateTime(timezone=True); persisted
-    # application timestamps are UTC, so normalize before comparing.
-    if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at is None or expires_at <= now + timedelta(minutes=2):
-        if not credential.refresh_token_ciphertext:
-            raise RuntimeError("YouTube authorization needs renewal. Please use /connect.")
-        refreshed = refresh_access_token(decrypt_token(credential.refresh_token_ciphertext))
-        access_token = refreshed["access_token"]
-        credential.access_token_ciphertext = encrypt_token(access_token)
-        credential.token_expires_at = now + timedelta(seconds=int(refreshed.get("expires_in", 3600)))
-        db.commit()
+        now = datetime.now(timezone.utc)
 
-    channel = get_channel(access_token)
-    # Fetch the report before staging the channel snapshot. If Analytics fails,
-    # the session contains no misleading partial snapshot from this sync.
-    rows = get_daily_analytics(access_token)
+        stage = "access_token_decryption"
+        access_token = decrypt_token(credential.access_token_ciphertext)
 
-    stats = channel.get("statistics", {})
-    name = channel.get("snippet", {}).get("title", account.account_name)
-    db.add(
-        ChannelSnapshot(
-            id=uuid.uuid4(),
-            connected_account_id=account.id,
-            channel_name=name,
-            subscriber_count=_int_or_none(stats.get("subscriberCount")),
-            total_view_count=_int_or_none(stats.get("viewCount")),
-            video_count=_int_or_none(stats.get("videoCount")),
-        )
-    )
+        expires_at = credential.token_expires_at
+        # SQLite may return naive values for DateTime(timezone=True); persisted
+        # application timestamps are UTC, so normalize before comparing.
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
 
-    for row in rows:
-        raw_day = row.get("day")
-        if not raw_day:
-            continue
-        metric_date = datetime.strptime(str(raw_day), "%Y-%m-%d").date()
-        metric = db.scalar(
-            select(DailyChannelMetric).where(
-                DailyChannelMetric.connected_account_id == account.id,
-                DailyChannelMetric.metric_date == metric_date,
+        if expires_at is None or expires_at <= now + timedelta(minutes=2):
+            if not credential.refresh_token_ciphertext:
+                stage = "refresh_token_missing"
+                raise RuntimeError(
+                    "YouTube authorization has no refresh token. Please reconnect."
+                )
+
+            stage = "refresh_token_decryption"
+            refresh_token = decrypt_token(credential.refresh_token_ciphertext)
+
+            stage = "access_token_refresh"
+            refreshed = refresh_access_token(refresh_token)
+            access_token = refreshed["access_token"]
+            credential.access_token_ciphertext = encrypt_token(access_token)
+            credential.token_expires_at = now + timedelta(
+                seconds=int(refreshed.get("expires_in", 3600))
             )
-        )
-        if metric is None:
-            metric = DailyChannelMetric(
+            db.commit()
+
+        stage = "youtube_channel_fetch"
+        channel = get_channel(access_token)
+
+        # Fetch the report before staging the channel snapshot. If Analytics
+        # fails, the session contains no misleading partial snapshot.
+        stage = "youtube_analytics_fetch"
+        rows = get_daily_analytics(access_token)
+
+        stage = "analytics_persistence"
+        stats = channel.get("statistics", {})
+        name = channel.get("snippet", {}).get("title", account.account_name)
+        db.add(
+            ChannelSnapshot(
                 id=uuid.uuid4(),
                 connected_account_id=account.id,
-                metric_date=metric_date,
+                channel_name=name,
+                subscriber_count=_int_or_none(stats.get("subscriberCount")),
+                total_view_count=_int_or_none(stats.get("viewCount")),
+                video_count=_int_or_none(stats.get("videoCount")),
             )
-            db.add(metric)
-        metric.views = int(row.get("views") or 0)
-        metric.estimated_minutes_watched = float(row.get("estimatedMinutesWatched") or 0)
-        metric.average_view_duration_seconds = float(row.get("averageViewDuration") or 0)
-        metric.subscribers_gained = int(row.get("subscribersGained") or 0)
-        metric.subscribers_lost = int(row.get("subscribersLost") or 0)
+        )
 
-    db.commit()
+        for row in rows:
+            raw_day = row.get("day")
+            if not raw_day:
+                continue
+            metric_date = datetime.strptime(str(raw_day), "%Y-%m-%d").date()
+            metric = db.scalar(
+                select(DailyChannelMetric).where(
+                    DailyChannelMetric.connected_account_id == account.id,
+                    DailyChannelMetric.metric_date == metric_date,
+                )
+            )
+            if metric is None:
+                metric = DailyChannelMetric(
+                    id=uuid.uuid4(),
+                    connected_account_id=account.id,
+                    metric_date=metric_date,
+                )
+                db.add(metric)
+            metric.views = int(row.get("views") or 0)
+            metric.estimated_minutes_watched = float(
+                row.get("estimatedMinutesWatched") or 0
+            )
+            metric.average_view_duration_seconds = float(
+                row.get("averageViewDuration") or 0
+            )
+            metric.subscribers_gained = int(row.get("subscribersGained") or 0)
+            metric.subscribers_lost = int(row.get("subscribersLost") or 0)
+
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+
+        # Log the failing stage and safe metadata only. Never log exception
+        # messages, request URLs, authorization codes, or token values.
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        if status_code is not None:
+            logger.error(
+                "YouTube sync failed at stage=%s; exception_type=%s; http_status=%s",
+                stage,
+                type(exc).__name__,
+                status_code,
+            )
+        else:
+            logger.error(
+                "YouTube sync failed at stage=%s; exception_type=%s",
+                stage,
+                type(exc).__name__,
+            )
+        raise
 
 
 def _int_or_none(value: object) -> int | None:
