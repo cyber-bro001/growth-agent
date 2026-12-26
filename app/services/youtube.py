@@ -36,77 +36,135 @@ def create_youtube_authorization_url(db: Session, user_id: uuid.UUID) -> str:
     return build_google_oauth_url(raw_state)
 
 
+class OAuthStateValidationError(ValueError):
+    """Raised when an OAuth state is missing, expired, or already consumed."""
+
+
+class YouTubeAccountAlreadyConnectedError(ValueError):
+    """Raised when a YouTube channel belongs to a different Mori user."""
+
+
 def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
-    state_hash = hashlib.sha256(raw_state.encode()).hexdigest()
-    state_row = db.scalar(
-        select(OAuthState).where(OAuthState.state_hash == state_hash).with_for_update()
-    )
-    now = datetime.now(timezone.utc)
-    if state_row is None or state_row.consumed_at is not None or state_row.expires_at <= now:
-        raise ValueError("This connection link expired or was already used. Send /connect again.")
+    stage = "state_validation"
 
-    # Commit consumption before contacting Google so the same state cannot be replayed.
-    state_row.consumed_at = now
-    db.commit()
-
-    token_data = exchange_code(code)
-    access_token = token_data.get("access_token")
-    if not access_token:
-        raise RuntimeError("Google did not return an access token.")
-
-    channel = get_channel(access_token)
-    channel_id = str(channel["id"])
-    channel_name = channel.get("snippet", {}).get("title", "YouTube channel")
-    account = db.scalar(
-        select(ConnectedAccount).where(
-            ConnectedAccount.platform == "youtube",
-            ConnectedAccount.platform_account_id == channel_id,
+    try:
+        state_hash = hashlib.sha256(raw_state.encode()).hexdigest()
+        state_row = db.scalar(
+            select(OAuthState)
+            .where(OAuthState.state_hash == state_hash)
+            .with_for_update()
         )
-    )
-    if account is not None and account.user_id != state_row.user_id:
-        raise ValueError("That YouTube channel is already connected to another Growth Agent account.")
+        now = datetime.now(timezone.utc)
 
-    if account is None:
-        account = ConnectedAccount(
-            id=uuid.uuid4(),
-            user_id=state_row.user_id,
-            platform="youtube",
-            platform_account_id=channel_id,
-            account_name=channel_name,
+        if state_row is None:
+            raise OAuthStateValidationError("OAuth state was not found.")
+        if state_row.consumed_at is not None:
+            raise OAuthStateValidationError("OAuth state was already consumed.")
+        if state_row.expires_at <= now:
+            raise OAuthStateValidationError("OAuth state has expired.")
+
+        # Consume the state before external calls to prevent callback replay.
+        # If a later stage fails, the user must start a fresh /connect flow.
+        state_row.consumed_at = now
+        db.commit()
+
+        stage = "google_token_exchange"
+        token_data = exchange_code(code)
+        access_token = token_data.get("access_token")
+        if not access_token:
+            raise RuntimeError("Google did not return an access token.")
+
+        stage = "youtube_channel_lookup"
+        channel = get_channel(access_token)
+        channel_id = str(channel["id"])
+        channel_name = channel.get("snippet", {}).get("title", "YouTube channel")
+
+        stage = "connected_account_lookup"
+        account = db.scalar(
+            select(ConnectedAccount).where(
+                ConnectedAccount.platform == "youtube",
+                ConnectedAccount.platform_account_id == channel_id,
+            )
         )
-        db.add(account)
-        db.flush()
+        if account is not None and account.user_id != state_row.user_id:
+            raise YouTubeAccountAlreadyConnectedError(
+                "That YouTube channel is already connected to another Mori account."
+            )
 
-    credential = db.get(OAuthCredential, account.id)
-    if credential is None:
-        credential = OAuthCredential(
-            account_id=account.id,
-            access_token_ciphertext=encrypt_token(access_token),
+        stage = "account_persistence"
+        if account is None:
+            account = ConnectedAccount(
+                id=uuid.uuid4(),
+                user_id=state_row.user_id,
+                platform="youtube",
+                platform_account_id=channel_id,
+                account_name=channel_name,
+            )
+            db.add(account)
+            db.flush()
+
+        credential = db.get(OAuthCredential, account.id)
+        if credential is None:
+            credential = OAuthCredential(
+                account_id=account.id,
+                access_token_ciphertext=encrypt_token(access_token),
+            )
+            db.add(credential)
+        else:
+            credential.access_token_ciphertext = encrypt_token(access_token)
+
+        refresh_token = token_data.get("refresh_token")
+        if refresh_token:
+            credential.refresh_token_ciphertext = encrypt_token(refresh_token)
+        credential.token_expires_at = now + timedelta(
+            seconds=int(token_data.get("expires_in", 3600))
         )
-        db.add(credential)
-    else:
-        credential.access_token_ciphertext = encrypt_token(access_token)
+        credential.scopes = token_data.get("scope", "").split()
 
-    refresh_token = token_data.get("refresh_token")
-    if refresh_token:
-        credential.refresh_token_ciphertext = encrypt_token(refresh_token)
-    credential.token_expires_at = now + timedelta(seconds=int(token_data.get("expires_in", 3600)))
-    credential.scopes = token_data.get("scope", "").split()
-
-    statistics = channel.get("statistics", {})
-    db.add(
-        ChannelSnapshot(
-            id=uuid.uuid4(),
-            connected_account_id=account.id,
-            channel_name=channel_name,
-            subscriber_count=_int_or_none(statistics.get("subscriberCount")),
-            total_view_count=_int_or_none(statistics.get("viewCount")),
-            video_count=_int_or_none(statistics.get("videoCount")),
+        stage = "channel_snapshot_persistence"
+        statistics = channel.get("statistics", {})
+        db.add(
+            ChannelSnapshot(
+                id=uuid.uuid4(),
+                connected_account_id=account.id,
+                channel_name=channel_name,
+                subscriber_count=_int_or_none(statistics.get("subscriberCount")),
+                total_view_count=_int_or_none(statistics.get("viewCount")),
+                video_count=_int_or_none(statistics.get("videoCount")),
+            )
         )
-    )
-    db.commit()
-    return channel_name
 
+        stage = "database_commit"
+        db.commit()
+        return channel_name
+
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            logger.exception(
+                "Database rollback failed after YouTube OAuth error; stage=%s",
+                stage,
+            )
+
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if status_code is None:
+            logger.error(
+                "YouTube OAuth completion failed; stage=%s; exception_type=%s",
+                stage,
+                type(exc).__name__,
+                exc_info=True,
+            )
+        else:
+            logger.error(
+                "YouTube OAuth completion failed; stage=%s; exception_type=%s; http_status=%s",
+                stage,
+                type(exc).__name__,
+                status_code,
+                exc_info=True,
+            )
+        raise
 
 def sync_youtube_channel(db: Session, account: ConnectedAccount) -> None:
     """Refresh and persist channel-level statistics without requiring Analytics API access."""
