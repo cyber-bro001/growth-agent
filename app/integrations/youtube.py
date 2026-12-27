@@ -31,8 +31,10 @@ def build_google_oauth_url(state: str) -> str:
 
 
 def exchange_code(code: str) -> dict:
-    if not settings.google_client_id or not settings.google_client_secret:
-        raise RuntimeError("Google OAuth is not configured.")
+    if not settings.google_client_id:
+        raise RuntimeError("GOOGLE_CLIENT_ID is not configured in the backend environment.")
+    if not settings.google_client_secret:
+        raise RuntimeError("GOOGLE_CLIENT_SECRET is not configured in the backend environment.")
     response = httpx.post(
         "https://oauth2.googleapis.com/token",
         data={
@@ -49,8 +51,10 @@ def exchange_code(code: str) -> dict:
 
 
 def refresh_access_token(refresh_token: str) -> dict:
-    if not settings.google_client_id or not settings.google_client_secret:
-        raise RuntimeError("Google OAuth is not configured.")
+    if not settings.google_client_id:
+        raise RuntimeError("GOOGLE_CLIENT_ID is not configured in the backend environment.")
+    if not settings.google_client_secret:
+        raise RuntimeError("GOOGLE_CLIENT_SECRET is not configured in the backend environment.")
     response = httpx.post(
         "https://oauth2.googleapis.com/token",
         data={
