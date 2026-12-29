@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1.schemas import TelegramCommandRequest, TelegramCommandResponse
+from app.core.config import settings
 from app.core.security import verify_internal_token
 from app.db.session import get_db
 from app.services.telegram_commands import dispatch_command
@@ -23,7 +24,10 @@ def telegram_command(
     db: Session = Depends(get_db),
 ) -> TelegramCommandResponse:
     try:
-        return TelegramCommandResponse(text=dispatch_command(db, payload))
+        text = dispatch_command(db, payload)
+        command = payload.command.lower().split("@", 1)[0]
+        url = settings.mini_app_url if command == "/connections" else None
+        return TelegramCommandResponse(text=text, mini_app_url=url)
     except SQLAlchemyError as exc:
         # Do not log database URLs, credentials, or raw driver exception messages.
         logger.error(
