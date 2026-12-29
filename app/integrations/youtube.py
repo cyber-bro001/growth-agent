@@ -185,3 +185,8 @@ def get_daily_analytics(access_token: str, days: int = 14) -> list[dict]:
         len(rows),
     )
     return rows
+
+
+def revoke_token(token: str) -> None:
+    """Ask Google to revoke a grant."""
+    httpx.post("https://oauth2.googleapis.com/revoke", data={"token": token}, timeout=10).raise_for_status()
