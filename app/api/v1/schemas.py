@@ -14,3 +14,4 @@ class TelegramCommandRequest(BaseModel):
 
 class TelegramCommandResponse(BaseModel):
     text: str
+    mini_app_url: str | None = None
