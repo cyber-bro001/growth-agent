@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.schemas import TelegramCommandRequest
 from app.models.analytics import ChannelSnapshot
 from app.models.social import ConnectedAccount
+from app.services.connections import delete_user_data, disconnect, list_connections
 from app.services.identity import get_or_create_telegram_user
 from app.services.intelligence import build_channel_insights
 from app.services.youtube import (
@@ -14,12 +15,19 @@ from app.services.youtube import (
     sync_youtube_channel,
 )
 
+REVOKE_FAILED = (
+    "Deleted from Mori, but Google did not confirm revocation. "
+    "Remove Mori at myaccount.google.com/permissions."
+)
+
 HELP_TEXT = (
     "Growth Agent commands\n\n"
     "/start — create or open your account\n"
     "/connect — connect your YouTube channel\n"
     "/overview — refresh and summarize your channel\n"
     "/insights — compare recent channel performance\n"
+    "/connections — see or disconnect your channels\n"
+    "/deletedata — delete everything Mori holds about you\n"
     "/help — show available commands"
 )
 
@@ -75,6 +83,34 @@ def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
             "Connect your YouTube channel using this Google authorization link. "
             "It expires in 10 minutes:\n" + authorization_url
         )
+
+    confirmed = payload.args.strip().lower() == "confirm"
+
+    if command == "/connections":
+        accounts = list_connections(db, user.id)
+        if not accounts:
+            return "No channels connected yet. Send /connect to add YouTube."
+        lines = ["Your connections:"]
+        for a in accounts:
+            synced = a.last_synced_at.strftime("%d %b %Y, %H:%M UTC") if a.last_synced_at else "not yet"
+            lines.append(f"{a.account_name} (YouTube), {a.status}. Last synced: {synced}")
+        lines.append("\nTo disconnect YouTube, send /disconnect")
+        return "\n".join(lines)
+
+    if command == "/disconnect":
+        accounts = list_connections(db, user.id)
+        if not accounts:
+            return "There is nothing to disconnect."
+        if not confirmed:
+            return "This disconnects YouTube and deletes its saved data. Send /disconnect confirm to continue."
+        results = [disconnect(db, user.id, a.id) for a in accounts]
+        return "Disconnected." if all(results) else REVOKE_FAILED
+
+    if command == "/deletedata":
+        if not confirmed:
+            return "This deletes your Mori account, connections and data. Send /deletedata confirm to continue."
+        ok = delete_user_data(db, user.id)
+        return "Your Mori data has been deleted." if ok else REVOKE_FAILED
 
     if command in {"/overview", "/insights"}:
         account = db.scalar(
