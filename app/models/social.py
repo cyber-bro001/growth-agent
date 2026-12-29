@@ -25,6 +25,7 @@ class ConnectedAccount(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
     connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship(back_populates="connected_accounts")
     credentials: Mapped["OAuthCredential | None"] = relationship(back_populates="account", cascade="all, delete-orphan", uselist=False)
