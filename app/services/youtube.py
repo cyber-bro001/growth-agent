@@ -134,6 +134,9 @@ def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
             )
         )
 
+        account.last_synced_at = now
+        account.status = "active"
+
         stage = "database_commit"
         db.commit()
         return channel_name
@@ -215,6 +218,7 @@ def sync_youtube_channel(db: Session, account: ConnectedAccount) -> None:
                 video_count=_int_or_none(stats.get("videoCount")),
             )
         )
+        account.last_synced_at = datetime.now(timezone.utc)
         db.commit()
     except Exception as exc:
         db.rollback()
