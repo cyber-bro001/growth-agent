@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:8000/api/v1/youtube/oauth/callback"
     token_encryption_key: SecretStr | None = None
+    # Public HTTPS address of /api/v1/miniapp. Telegram refuses plain HTTP.
+    mini_app_url: str | None = None
     log_level: str = "INFO"
 
     model_config = SettingsConfigDict(
