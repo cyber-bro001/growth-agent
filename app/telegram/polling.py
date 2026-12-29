@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 COMMAND_PATH = "/api/v1/telegram/command"
 MAX_MESSAGE_LENGTH = 4000
+MAX_ATTEMPTS = 3
 
 
 class TelegramPollingAdapter:
@@ -32,6 +33,7 @@ class TelegramPollingAdapter:
         self._client = client or httpx.Client(timeout=httpx.Timeout(35.0, connect=5.0))
         self._owns_client = client is None
         self._offset: int | None = None
+        self._failures: dict[int, int] = {}
 
     def close(self) -> None:
         if self._owns_client:
@@ -56,12 +58,13 @@ class TelegramPollingAdapter:
                 "before using long polling; the adapter will not change it automatically."
             )
 
-    def _send_message(self, chat_id: int | str, text: str) -> None:
+    def _send_message(self, chat_id: int | str, text: str, mini_app_url: str | None = None) -> None:
         for chunk in self._split_message(text):
-            self._telegram_call(
-                "sendMessage",
-                {"chat_id": chat_id, "text": chunk, "link_preview_options": {"is_disabled": True}},
-            )
+            body = {"chat_id": chat_id, "text": chunk, "link_preview_options": {"is_disabled": True}}
+            if mini_app_url:
+                button = {"text": "Manage connections", "web_app": {"url": mini_app_url}}
+                body["reply_markup"] = {"inline_keyboard": [[button]]}
+            self._telegram_call("sendMessage", body)
 
     @staticmethod
     def _split_message(text: str) -> list[str]:
@@ -121,7 +124,14 @@ class TelegramPollingAdapter:
         reply = response.json().get("text")
         if not isinstance(reply, str) or not reply:
             raise RuntimeError("Mori command API returned an empty response.")
-        self._send_message(chat["id"], reply)
+        self._send_message(chat["id"], reply, response.json().get("mini_app_url"))
+
+    def _notify_skipped(self, update: dict[str, Any]) -> None:
+        try:
+            chat_id = update["message"]["chat"]["id"]
+            self._send_message(chat_id, "I could not process that message. Please try again later.")
+        except Exception as exc:
+            logger.warning("Could not notify user (%s).", type(exc).__name__)
 
     def poll_once(self) -> int:
         payload: dict[str, Any] = {"timeout": 25, "allowed_updates": ["message"]}
@@ -132,6 +142,13 @@ class TelegramPollingAdapter:
             try:
                 self.handle_update(update)
             except Exception as exc:
+                key = update.get("update_id")
+                self._failures[key] = self._failures.get(key, 0) + 1
+                if isinstance(key, int) and self._failures[key] >= MAX_ATTEMPTS:
+                    logger.error("Skipping update after %s failures (%s).", MAX_ATTEMPTS, type(exc).__name__)
+                    self._offset = key + 1
+                    self._notify_skipped(update)
+                    continue
                 # Keep the failed update unacknowledged. run_forever catches this and backs off
                 # before asking Telegram for the same update again.
                 logger.warning(
