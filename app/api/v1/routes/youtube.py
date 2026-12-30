@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.services.youtube import (
     OAuthStateValidationError,
+    PlatformAccountLimitError,
     YouTubeAccountAlreadyConnectedError,
     complete_youtube_oauth,
 )
@@ -55,6 +56,12 @@ def youtube_oauth_callback(
         return HTMLResponse(
             "<h2>YouTube channel is already connected.</h2>"
             "<p>This channel is linked to a different Mori account.</p>",
+            status_code=409,
+        )
+    except PlatformAccountLimitError:
+        return HTMLResponse(
+            "<h2>You already have a YouTube channel connected.</h2>"
+            "<p>Disconnect your current channel in Mori before connecting another.</p>",
             status_code=409,
         )
     except Exception as exc:
