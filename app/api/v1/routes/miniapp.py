@@ -12,6 +12,9 @@ from app.models.identity import User
 from app.services.connections import disconnect, list_connections
 from app.services.identity import get_or_create_telegram_user
 from app.services.youtube import create_youtube_authorization_url
+from app.services.report import build_creator_report
+from app.models.social import ConnectedAccount
+from sqlalchemy import select
 
 router = APIRouter(prefix="/miniapp", tags=["miniapp"])
 PAGE = Path(__file__).resolve().parents[3] / "static" / "miniapp.html"
@@ -59,3 +62,20 @@ def connect(user: User = Depends(current_user), db: Session = Depends(get_db)) -
         return {"url": create_youtube_authorization_url(db, user.id)}
     except RuntimeError:
         raise HTTPException(503, "YouTube connection is not configured yet.")
+
+
+@router.get("/report")
+def report(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    account = db.scalar(
+        select(ConnectedAccount).where(
+            ConnectedAccount.user_id == user.id,
+            ConnectedAccount.platform == "youtube",
+            ConnectedAccount.status == "active",
+        )
+    )
+    if account is None:
+        raise HTTPException(404, "Connect a YouTube channel before generating a report.")
+    try:
+        return build_creator_report(db, account)
+    except Exception:
+        raise HTTPException(503, "Mori could not generate the report right now. Please retry.")
