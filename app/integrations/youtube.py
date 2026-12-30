@@ -190,3 +190,51 @@ def get_daily_analytics(access_token: str, days: int = 14) -> list[dict]:
 def revoke_token(token: str) -> None:
     """Ask Google to revoke a grant."""
     httpx.post("https://oauth2.googleapis.com/revoke", data={"token": token}, timeout=10).raise_for_status()
+
+def get_recent_videos(access_token: str, limit: int = 20) -> list[dict]:
+    """Return recent public uploads with their current public statistics."""
+    if limit < 1 or limit > 50:
+        raise ValueError("Recent video limit must be between 1 and 50.")
+    headers = {"Authorization": "Bearer " + access_token}
+    channel_response = _get_with_retry(
+        "https://www.googleapis.com/youtube/v3/channels",
+        params={"part": "contentDetails", "mine": "true"},
+        headers=headers,
+        timeout=20,
+    )
+    channels = channel_response.json().get("items", [])
+    if not channels:
+        raise ValueError("No YouTube channel was returned for this Google account.")
+    uploads_id = channels[0].get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
+    if not uploads_id:
+        return []
+    playlist_response = _get_with_retry(
+        "https://www.googleapis.com/youtube/v3/playlistItems",
+        params={"part": "contentDetails,snippet", "playlistId": uploads_id, "maxResults": limit},
+        headers=headers,
+        timeout=20,
+    )
+    playlist_items = playlist_response.json().get("items", [])
+    ids = [item.get("contentDetails", {}).get("videoId") for item in playlist_items]
+    ids = [video_id for video_id in ids if video_id]
+    if not ids:
+        return []
+    videos_response = _get_with_retry(
+        "https://www.googleapis.com/youtube/v3/videos",
+        params={"part": "snippet,statistics,contentDetails", "id": ",".join(ids)},
+        headers=headers,
+        timeout=20,
+    )
+    videos = videos_response.json().get("items", [])
+    return [
+        {
+            "id": video.get("id"),
+            "title": video.get("snippet", {}).get("title", "Untitled video"),
+            "published_at": video.get("snippet", {}).get("publishedAt"),
+            "views": int(video.get("statistics", {}).get("viewCount", 0) or 0),
+            "likes": int(video.get("statistics", {}).get("likeCount", 0) or 0),
+            "comments": int(video.get("statistics", {}).get("commentCount", 0) or 0),
+            "duration": video.get("contentDetails", {}).get("duration"),
+        }
+        for video in videos
+    ]
