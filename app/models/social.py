@@ -15,6 +15,7 @@ class ConnectedAccount(Base):
     __tablename__ = "connected_accounts"
     __table_args__ = (
         UniqueConstraint("platform", "platform_account_id", name="uq_platform_account"),
+        UniqueConstraint("user_id", "platform", name="uq_user_platform"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
