@@ -44,6 +44,10 @@ class YouTubeAccountAlreadyConnectedError(ValueError):
     """Raised when a YouTube channel belongs to a different Mori user."""
 
 
+class PlatformAccountLimitError(ValueError):
+    """Raised when a user attempts to connect a second account on one platform."""
+
+
 def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
     stage = "state_validation"
 
@@ -63,8 +67,6 @@ def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
         if state_row.expires_at <= now:
             raise OAuthStateValidationError("OAuth state has expired.")
 
-        # Consume the state before external calls to prevent callback replay.
-        # If a later stage fails, the user must start a fresh /connect flow.
         state_row.consumed_at = now
         db.commit()
 
@@ -89,6 +91,19 @@ def complete_youtube_oauth(db: Session, code: str, raw_state: str) -> str:
         if account is not None and account.user_id != state_row.user_id:
             raise YouTubeAccountAlreadyConnectedError(
                 "That YouTube channel is already connected to another Mori account."
+            )
+
+        existing_platform_account = db.scalar(
+            select(ConnectedAccount).where(
+                ConnectedAccount.user_id == state_row.user_id,
+                ConnectedAccount.platform == "youtube",
+            )
+        )
+        if existing_platform_account is not None and (
+            account is None or existing_platform_account.id != account.id
+        ):
+            raise PlatformAccountLimitError(
+                "You already have a YouTube channel connected. Disconnect it before connecting another."
             )
 
         stage = "account_persistence"
@@ -240,8 +255,6 @@ def sync_youtube_channel(db: Session, account: ConnectedAccount) -> None:
 
 
 def sync_youtube_analytics(db: Session, account: ConnectedAccount) -> None:
-    # Channel statistics are committed independently. An Analytics API failure
-    # must not erase a valid channel snapshot or prevent /overview from working.
     sync_youtube_channel(db, account)
 
     stage = "analytics_credential_lookup"
