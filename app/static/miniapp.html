@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mori connections</title>
+<title>Mori creator workspace</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:var(--tg-theme-bg-color,#fff);--fg:var(--tg-theme-text-color,#17212b);--muted:var(--tg-theme-hint-color,#66737f);--accent:var(--tg-theme-button-color,#246bce);--on:var(--tg-theme-button-text-color,#fff);--bad:var(--tg-theme-destructive-text-color,#c62f3b)}
@@ -16,7 +16,11 @@ button{font:inherit;border:0;border-radius:8px;padding:11px 14px;cursor:pointer}
 #add{width:100%;background:var(--accent);color:var(--on)}
 .remove{background:none;color:var(--bad)}
 </style>
-<h1>Your connections</h1>
+<h1>Mori creator workspace</h1>
+<h2>Performance report</h2>
+<button id="report">Generate creator report</button>
+<pre id="report-output" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0 28px;color:var(--fg)"></pre>
+<h2>Your connections</h2>
 <p id="note" role="status">Loading…</p>
 <ul id="list"></ul>
 <button id="add">Connect YouTube</button>
@@ -66,6 +70,31 @@ $("add").onclick = async () => {
     tg.openLink((await api("/connect/youtube", "POST")).url);
     $("note").textContent = "Finish in your browser, then come back here.";
   } catch (e) { $("note").textContent = e.message; }
+};
+
+$("report").onclick = async () => {
+  const button = $("report");
+  button.disabled = true;
+  $("report-output").textContent = "Generating report…";
+  try {
+    const report = await api("/report");
+    const lines = [
+      "DIAGNOSIS", report.diagnosis, "",
+      "CHANNEL SIGNALS (latest available 14 days)",
+      "Views: " + Number(report.channel_views_14d || 0).toLocaleString(),
+      "Watch time: " + report.watch_minutes_14d + " minutes",
+      "Average view duration: " + (report.average_view_duration_seconds == null ? "not available" : Math.round(report.average_view_duration_seconds) + " seconds"),
+      report.retention_note, "", "RECENT VIDEO RANKING (views per day)"
+    ];
+    if (report.videos.length) report.videos.slice(0, 5).forEach((v, i) => lines.push((i + 1) + ". " + v.title + " — " + v.views_per_day + "/day; " + v.views.toLocaleString() + " views; engagement " + (v.engagement_rate == null ? "n/a" : v.engagement_rate + "%")));
+    else lines.push("Not enough eligible uploads to rank.");
+    lines.push("", "WHAT TO INVESTIGATE");
+    report.recommendations.forEach(item => lines.push("• " + item));
+    lines.push("", "LIMITATIONS");
+    report.limitations.forEach(item => lines.push("• " + item));
+    $("report-output").textContent = lines.join("\\n");
+  } catch (e) { $("report-output").textContent = e.message; }
+  finally { button.disabled = false; }
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 tg.ready();
