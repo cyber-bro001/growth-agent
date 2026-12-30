@@ -9,6 +9,7 @@ from app.models.social import ConnectedAccount
 from app.services.connections import delete_user_data, disconnect, list_connections
 from app.services.identity import get_or_create_telegram_user
 from app.services.intelligence import build_channel_insights
+from app.services.report import build_creator_report, format_creator_report
 from app.services.youtube import (
     create_youtube_authorization_url,
     sync_youtube_analytics,
@@ -26,6 +27,7 @@ HELP_TEXT = (
     "/connect — connect your YouTube channel\n"
     "/overview — refresh and summarize your channel\n"
     "/insights — compare recent channel performance\n"
+    "/report — diagnose recent content performance\n"
     "/connections — see or disconnect your channels\n"
     "/deletedata — delete everything Mori holds about you\n"
     "/help — show available commands"
@@ -112,7 +114,7 @@ def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
         ok = delete_user_data(db, user.id)
         return "Your Mori data has been deleted." if ok else REVOKE_FAILED
 
-    if command in {"/overview", "/insights"}:
+    if command in {"/overview", "/insights", "/report"}:
         account = db.scalar(
             select(ConnectedAccount)
             .where(
@@ -129,8 +131,10 @@ def dispatch_command(db: Session, payload: TelegramCommandRequest) -> str:
             if command == "/overview":
                 # Basic channel statistics do not depend on Analytics API availability.
                 sync_youtube_channel(db, account)
-            else:
+            elif command == "/insights":
                 sync_youtube_analytics(db, account)
+            else:
+                return format_creator_report(build_creator_report(db, account))
         except SQLAlchemyError:
             raise
         except Exception as exc:
