@@ -62,7 +62,7 @@ class TelegramPollingAdapter:
         for chunk in self._split_message(text):
             body = {"chat_id": chat_id, "text": chunk, "link_preview_options": {"is_disabled": True}}
             if mini_app_url:
-                button = {"text": "Manage connections", "web_app": {"url": mini_app_url}}
+                button = {"text": "Open Mori Dashboard", "web_app": {"url": mini_app_url}}
                 body["reply_markup"] = {"inline_keyboard": [[button]]}
             self._telegram_call("sendMessage", body)
 
