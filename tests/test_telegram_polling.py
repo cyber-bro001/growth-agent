@@ -245,3 +245,35 @@ def test_polling_adapter_does_not_acknowledge_failed_update_and_raises_for_backo
     assert adapter._offset is None
     assert len(requests) == 2
     client.close()
+
+
+
+def test_polling_adapter_sends_mini_app_web_app_button():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/sendMessage"):
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 2}})
+        raise AssertionError(f"Unexpected request: {request.url.path}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = TelegramPollingAdapter(
+        bot_token="test-bot-token",
+        internal_api_token="test-internal-token",
+        telegram_api_base_url="https://telegram.test",
+        client=client,
+    )
+
+    adapter._send_message(
+        5678,
+        "Hi, I'm Mori.",
+        "https://mori.example/api/v1/miniapp",
+    )
+
+    body = json.loads(requests[0].content)
+    assert body["reply_markup"]["inline_keyboard"][0][0] == {
+        "text": "Open Mori Dashboard",
+        "web_app": {"url": "https://mori.example/api/v1/miniapp"},
+    }
+    client.close()
