@@ -26,7 +26,7 @@ def telegram_command(
     try:
         text = dispatch_command(db, payload)
         command = payload.command.lower().split("@", 1)[0]
-        url = settings.mini_app_url if command == "/connections" else None
+        url = settings.mini_app_url if command in {"/start", "/help", "/connections"} else None
         return TelegramCommandResponse(text=text, mini_app_url=url)
     except SQLAlchemyError as exc:
         # Do not log database URLs, credentials, or raw driver exception messages.
